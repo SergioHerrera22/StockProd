@@ -128,11 +128,23 @@ export default function Approvals() {
     if (!detail || !decision) return;
     setResolving(true);
     try {
-      await api(`/approvals/requests/${detail.id}/resolve`, {
-        method: 'POST',
-        body: { action: decision, notes: notes.trim() || undefined },
-      });
-      toast.success(decision === 'APPROVE' ? 'Solicitud aprobada: ya podés confirmar el documento' : 'Solicitud rechazada');
+      if (detail.entity_type === 'TRANSFER') {
+        const transferPath = `/transfers/${detail.entity_id}/${decision === 'APPROVE' ? 'approve' : 'reject'}`;
+        await api(transferPath, {
+          method: 'POST',
+          body: decision === 'APPROVE' ? {} : { reason: notes.trim() },
+        });
+      } else {
+        await api(`/approvals/requests/${detail.id}/resolve`, {
+          method: 'POST',
+          body: { action: decision, notes: notes.trim() || undefined },
+        });
+      }
+      toast.success(decision === 'APPROVE'
+        ? detail.entity_type === 'TRANSFER'
+          ? 'Transferencia aprobada. Quedó pendiente de despacho físico.'
+          : 'Solicitud aprobada: ya podés confirmar el documento'
+        : 'Solicitud rechazada');
       setDetail(null);
       setDecision(null);
       setNotes('');
