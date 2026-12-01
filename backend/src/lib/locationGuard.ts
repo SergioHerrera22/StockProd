@@ -1,38 +1,38 @@
 import { ApiError } from '../lib/errors';
 import type { AuthUser } from '../middleware/auth';
 
-/**
- * Control de acceso por ubicación.
- * Si el usuario tiene "restringir a su ubicación" activado, solo puede operar
- * (entregas, entradas, transferencias, inventarios) en su ubicación habitual.
- * La consulta (lectura de stock, productos, movimientos) sigue siendo global.
- */
-export function assertLocationAccess(user: AuthUser, locationId: number): void {
-  if (user.role === 'ADMIN' || !user.restrictToLocation) return;
-
+/** Resuelve el alcance explícito; si no hay lista, conserva compatibilidad legacy. */
+function allowedLocations(user: AuthUser): number[] | null {
+  if (user.role === 'ADMIN') return null;
+  if (user.allowedLocationIds?.length) return user.allowedLocationIds.map(Number);
+  if (!user.restrictToLocation) return null;
   if (!user.locationId) {
-    throw ApiError.forbidden(
-      'Tu usuario está restringido a una ubicación pero no tiene ninguna asignada. Avisá al administrador.'
-    );
+    throw ApiError.forbidden('Tu usuario está restringido pero no tiene ubicación habitual. Avisá al administrador.');
   }
-  if (Number(locationId) !== Number(user.locationId)) {
-    throw ApiError.forbidden(
-      `Tu usuario solo puede operar en su ubicación habitual. Esta operación corresponde a otra ubicación.`
-    );
+  return [Number(user.locationId)];
+}
+
+export function assertLocationAccess(user: AuthUser, locationId: number): void {
+  const allowed = allowedLocations(user);
+  if (allowed && !allowed.includes(Number(locationId))) {
+    throw ApiError.forbidden('No tenés autorización para operar en esta ubicación.');
   }
 }
 
-/** Transferencias: la operación debe involucrar la ubicación del usuario (origen o destino). */
+/** Transferencias: basta con tener alcance sobre el depósito que se opera.
+ * La recepción se valida contra destino y el despacho contra origen.
+ */
 export function assertTransferAccess(user: AuthUser, originLocationId: number, destinationLocationId: number): void {
-  if (user.role === 'ADMIN' || !user.restrictToLocation) return;
+  const allowed = allowedLocations(user);
+  if (allowed && !allowed.includes(Number(originLocationId)) && !allowed.includes(Number(destinationLocationId))) {
+    throw ApiError.forbidden('La transferencia no involucra ninguna de tus ubicaciones autorizadas.');
+  }
+}
 
-  if (!user.locationId) {
-    throw ApiError.forbidden(
-      'Tu usuario está restringido a una ubicación pero no tiene ninguna asignada. Avisá al administrador.'
-    );
-  }
-  const loc = Number(user.locationId);
-  if (Number(originLocationId) !== loc && Number(destinationLocationId) !== loc) {
-    throw ApiError.forbidden('Solo podés operar transferencias que involucren tu ubicación.');
-  }
+export function assertTransferOriginAccess(user: AuthUser, originLocationId: number): void {
+  assertLocationAccess(user, originLocationId);
+}
+
+export function assertTransferDestinationAccess(user: AuthUser, destinationLocationId: number): void {
+  assertLocationAccess(user, destinationLocationId);
 }
