@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { authRequired, requirePerm } from '../../middleware/auth';
+import { authRequired, requirePerm, requireAnyPerm } from '../../middleware/auth';
 import { asyncH } from '../../middleware/errorHandler';
 import { idempotent } from '../../middleware/idempotency';
 import { pathId, strParam } from '../../lib/pagination';
@@ -9,7 +9,7 @@ import { createMerchandiseRequest, getMerchandiseRequest, listMerchandiseRequest
 const router=Router(); router.use(authRequired);
 const quantitySchema=z.number().finite().positive().max(99999999999.999).refine(value=>Math.abs(value*1000-Math.round(value*1000))<1e-7,'La cantidad admite hasta 3 decimales.');
 const itemsSchema=z.array(z.object({productId:z.number().int().positive(),quantity:quantitySchema})).min(1).max(300);
-router.get('/products',requirePerm('merchandise_requests.use'),asyncH(async(req,res)=>{
+router.get('/products',requireAnyPerm(['merchandise_requests.use', 'merchandise_requests.manage']),asyncH(async(req,res)=>{
  const term=strParam(req.query.q)?.trim(); if(!term || term.length<2) return res.json({products:[]});
  const pattern='%' + term.replace(/[\\%_]/g, '\\\\$&') + '%';
  const result=await query(`SELECT id,code,barcode,name,brand,unit FROM products
@@ -18,8 +18,8 @@ router.get('/products',requirePerm('merchandise_requests.use'),asyncH(async(req,
   LIMIT 25`,[pattern,term]);
  res.json({products:result.rows});
 }));
-router.get('/',requirePerm('merchandise_requests.use'),asyncH(async(req,res)=>res.json({requests:await listMerchandiseRequests(req.user!,strParam(req.query.status))})));
-router.get('/:id',requirePerm('merchandise_requests.use'),asyncH(async(req,res)=>res.json({request:await getMerchandiseRequest(req.user!,pathId(req.params.id))})));
+router.get('/',requireAnyPerm(['merchandise_requests.use', 'merchandise_requests.manage']),asyncH(async(req,res)=>res.json({requests:await listMerchandiseRequests(req.user!,strParam(req.query.status))})));
+router.get('/:id',requireAnyPerm(['merchandise_requests.use', 'merchandise_requests.manage']),asyncH(async(req,res)=>res.json({request:await getMerchandiseRequest(req.user!,pathId(req.params.id))})));
 router.post('/',requirePerm('merchandise_requests.use'),idempotent(asyncH(async(req,res)=>{const d=z.object({items:itemsSchema,notes:z.string().max(1000).optional()}).parse(req.body);res.status(201).json(await createMerchandiseRequest(req.user!,d.items,d.notes,req.ip));})));
 router.patch('/:id/items/:itemId/missing-quantity',requirePerm('merchandise_requests.manage'),asyncH(async(req,res)=>{
  const d=z.object({quantityMissing:z.number().finite().min(0).max(99999999999.999).refine(value=>Math.abs(value*1000-Math.round(value*1000))<1e-7)}).parse(req.body);
