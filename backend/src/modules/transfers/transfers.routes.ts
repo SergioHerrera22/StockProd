@@ -37,9 +37,18 @@ router.get(
   '/',
   asyncH(async (req, res) => {
     const { page, pageSize, offset } = pageParams(req, 20);
+    const user = req.user!;
+    const allowedLocationIds = user.role === 'ADMIN'
+      ? undefined
+      : user.allowedLocationIds?.length
+        ? user.allowedLocationIds
+        : user.restrictToLocation && user.locationId
+          ? [user.locationId]
+          : undefined;
     const result = await listTransfers({
       status: strParam(req.query.status),
       locationId: intParam(req.query.locationId),
+      locationIds: allowedLocationIds,
       page, pageSize, offset,
     });
     res.json({ ...result, page, pageSize });
@@ -47,7 +56,7 @@ router.get(
 );
 
 router.get('/:id', asyncH(async (req, res) => {
-  const transfer = await getTransfer(pathId(req.params.id));
+  const transfer = await getTransfer(pathId(req.params.id), req.user!);
   if (!transfer) return res.status(404).json({ error: 'Transferencia no encontrada' });
   res.json({ transfer });
 }));
