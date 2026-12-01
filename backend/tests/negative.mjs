@@ -78,6 +78,8 @@ async function main() {
   const enc2 = await api('POST', '/auth/login', { body: { username: 'encargado_smoke', password: 'encargado123' } });
   ok(enc2.status === 200, 'Encargado sin restricciones disponible para segregación');
   const TX = enc2.json.token;
+  const enc2Me = await api('GET', '/auth/me', { token: TX });
+  const encargadoId = enc2Me.json?.user?.id;
 
   // Entrada de 100 al depósito. La confirma el encargado: la segregación de
   // funciones impide que quien crea la entrada sea quien la confirma.
@@ -105,7 +107,7 @@ async function main() {
     body: { code: `NEG2-${stamp}`, name: `Sin stock ${stamp}`, unit: 'UNIDAD' },
   });
   const multi2 = await api('POST', '/deliveries?confirm=true', {
-    token: TX,
+    token: T,
     body: { locationId: DEP.id, invoiceNumber: '0001-NEG-0005', items: [
       { productId: pid, quantity: 2 },      // línea 1: hay stock
       { productId: prod2.json.id, quantity: 5 }, // línea 2: sin stock → falla
@@ -134,11 +136,11 @@ async function main() {
 
   // ---------- [C] Anulación de entrega confirmada ----------
   console.log('\n[C] Anulación de entrega confirmada (movimientos compensatorios)');
-  const voided = await api('POST', `/deliveries/${draft.json.id}/void`, { token: TX, body: { reason: 'Anulación de prueba controlada', voidApprovedBy: admin.json.user.id } });
+  const voided = await api('POST', `/deliveries/${draft.json.id}/void`, { token: T, body: { reason: 'Anulación de prueba controlada', voidApprovedBy: encargadoId } });
   ok(voided.status === 200, `Anulación aceptada [${voided.status} ${voided.json?.error ?? ''}]`);
   const stC = await stockOf(T, pid);
   ok(stC[DEP.id] === 100, `Stock repuesto por la anulación (DEP=${stC[DEP.id]}, esperado 100)`);
-  const voidAgain = await api('POST', `/deliveries/${draft.json.id}/void`, { token: TX, body: { reason: 'Segunda anulación', voidApprovedBy: admin.json.user.id } });
+  const voidAgain = await api('POST', `/deliveries/${draft.json.id}/void`, { token: T, body: { reason: 'Segunda anulación', voidApprovedBy: encargadoId } });
   ok(voidAgain.status === 409, 'Segunda anulación bloqueada (409)');
 
   // ---------- [D] Anulación de entrada confirmada ----------
@@ -148,7 +150,7 @@ async function main() {
     body: { locationId: DEP.id, type: 'COMPRA', supplierId, items: [{ productId: pid, quantity: 10 }] },
   });
   await api('POST', `/entries/${entry2.json.id}/confirm`, { token: TX });
-  const voidEntry = await api('POST', `/entries/${entry2.json.id}/void`, { token: TX, body: { reason: 'Entrada cargada por error', voidApprovedBy: admin.json.user.id } });
+  const voidEntry = await api('POST', `/entries/${entry2.json.id}/void`, { token: T, body: { reason: 'Entrada cargada por error', voidApprovedBy: encargadoId } });
   ok(voidEntry.status === 200, `Anulación de entrada aceptada [${voidEntry.status} ${voidEntry.json?.error ?? ''}]`);
   const stD = await stockOf(T, pid);
   ok(stD[DEP.id] === 100, `Stock revertido (DEP=${stD[DEP.id]}, esperado 100)`);
@@ -161,6 +163,8 @@ async function main() {
     token: T,
     body: { originLocationId: DEP.id, destinationLocationId: SUC1.id, items: [{ productId: pid, quantity: 10 }] },
   });
+  const dispatch = await api('POST', `/transfers/${tr.json.id}/dispatch`, { token: TX });
+  ok(dispatch.status === 200, `Despacho confirmado [${dispatch.status} ${dispatch.json?.error ?? ''}]`);
   let stE = await stockOf(T, pid);
   ok(stE[DEP.id] === 90 && stE[SUC1.id] === 0, `Envío: origen 90, destino 0 (en tránsito) [DEP=${stE[DEP.id]}, SUC1=${stE[SUC1.id]}]`);
   const voidTr = await api('POST', `/transfers/${tr.json.id}/void`, { token: T, body: { reason: 'Se despachó por error' } });

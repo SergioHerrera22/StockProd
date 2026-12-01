@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { asyncH } from '../../middleware/errorHandler';
 import { idempotent } from '../../middleware/idempotency';
 import { authRequired, requirePerm } from '../../middleware/auth';
+import { ApiError } from '../../lib/errors';
 import { pageParams, intParam, strParam, pathId } from '../../lib/pagination';
 import { 
   createTransfer, 
@@ -12,6 +13,7 @@ import {
   listTransfers,
   approveTransfer,
   rejectTransfer,
+  dispatchTransfer,
   verifyTransferReceipt
 } from './transfers.service';
 
@@ -36,9 +38,21 @@ router.get(
   '/',
   asyncH(async (req, res) => {
     const { page, pageSize, offset } = pageParams(req, 20);
+    const user = req.user!;
+    if (user.role !== 'ADMIN' && user.restrictToLocation && !user.locationId && !user.allowedLocationIds?.length) {
+      throw ApiError.forbidden('Tu usuario está restringido pero no tiene ubicaciones autorizadas. Avisá al administrador.');
+    }
+    const allowedLocationIds = user.role === 'ADMIN'
+      ? undefined
+      : user.allowedLocationIds?.length
+        ? user.allowedLocationIds
+        : user.restrictToLocation && user.locationId
+          ? [user.locationId]
+          : undefined;
     const result = await listTransfers({
       status: strParam(req.query.status),
       locationId: intParam(req.query.locationId),
+      locationIds: allowedLocationIds,
       page, pageSize, offset,
     });
     res.json({ ...result, page, pageSize });
@@ -46,7 +60,7 @@ router.get(
 );
 
 router.get('/:id', asyncH(async (req, res) => {
-  const transfer = await getTransfer(pathId(req.params.id));
+  const transfer = await getTransfer(pathId(req.params.id), req.user!);
   if (!transfer) return res.status(404).json({ error: 'Transferencia no encontrada' });
   res.json({ transfer });
 }));
@@ -78,6 +92,15 @@ router.post(
     const result = await rejectTransfer(req.user!, req.ip, pathId(req.params.id), reason);
     res.json(result);
   })
+);
+
+router.post(
+  '/:id/dispatch',
+  requirePerm('transfers.dispatch'),
+  idempotent(asyncH(async (req, res) => {
+    const result = await dispatchTransfer(req.user!, req.ip, pathId(req.params.id));
+    res.json(result);
+  }))
 );
 
 router.post(

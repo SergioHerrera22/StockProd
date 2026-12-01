@@ -218,8 +218,8 @@ export default function Products() {
     const initialQuery = searchParams.get('q');
     if (initialQuery) { setQ(initialQuery); setPage(1); }
     if (!action) return;
-    if (action === 'importar' && can('products.write')) setImportOpen(true);
-    if (action === 'barras' && can('products.write')) openBarcodeBatch();
+    if (action === 'importar' && can('products.import')) setImportOpen(true);
+    if (action === 'barras' && can('products.barcode.write')) openBarcodeBatch();
     if (action === 'nuevo' && can('products.write')) openNew();
     setSearchParams((current) => {
       const next = new URLSearchParams(current);
@@ -803,7 +803,7 @@ export default function Products() {
             <span className={'min-w-0 truncate font-mono text-xs ' + (p.barcode ? 'text-slate-600' : 'text-amber-600')}>
               {p.barcode ?? 'Sin código'}
             </span>
-            {can('products.write') && (
+            {can('products.barcode.write') && (
               <button
                 type="button"
                 onClick={() => startBarcodeEdit(p)}
@@ -855,8 +855,8 @@ export default function Products() {
         actions={
           <>
             <Button variant="secondary" onClick={doExport}>⬇ Exportar CSV</Button>
-            {can('products.write') && <Button variant="secondary" onClick={() => setImportOpen(true)}>⬆ Importar</Button>}
-            {can('products.write') && <Button variant="secondary" onClick={openBarcodeBatch}>▥ Carga rápida de barras</Button>}
+            {can('products.import') && <Button variant="secondary" onClick={() => setImportOpen(true)}>⬆ Importar</Button>}
+            {can('products.barcode.write') && <Button variant="secondary" onClick={openBarcodeBatch}>▥ Carga rápida de barras</Button>}
             {can('products.write') && <Button onClick={openNew}>+ Nuevo producto</Button>}
           </>
         }

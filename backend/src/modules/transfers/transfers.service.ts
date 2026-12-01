@@ -33,6 +33,7 @@ export interface TransferDraftInput {
 async function validateTransferItems(c: PoolClient, items: TransferDraftInput['items']) {
   if (!items.length) throw ApiError.badRequest('La transferencia debe tener al menos un producto');
   const ids = items.map((i) => i.productId);
+  if (new Set(ids).size !== ids.length) throw ApiError.badRequest('No repitas productos: agrupá las cantidades en una sola línea.');
   const r = await c.query<{ id: number; name: string; is_active: boolean }>(
     'SELECT id, name, is_active FROM products WHERE id = ANY($1)', [ids]
   );
@@ -48,124 +49,83 @@ async function validateTransferItems(c: PoolClient, items: TransferDraftInput['i
 }
 
 /**
- * Crea la transferencia: RESERVA stock en origen y CONSUME (descuenta) atómicamente.
- * La mercaderia queda EN_TRANSITO: no suma al destino hasta recibir.
+ * Crea una solicitud de transferencia sin modificar stock. El depósito de origen
+ * descuenta existencias únicamente cuando registra el despacho físico.
  * Ahora con: evaluación de reglas, solicitud de aprobación si corresponde, segregación de funciones.
  */
 export async function createTransferInTransaction(c: PoolClient, user: AuthUser, ip: string | undefined, input: TransferDraftInput) {
   assertTransferAccess(user, input.originLocationId, input.destinationLocationId);
-    if (input.originLocationId === input.destinationLocationId) {
-      throw ApiError.badRequest('El origen y el destino deben ser distintos');
-    }
-    await validateTransferItems(c, input.items);
-    const locs = await c.query<{ id: number; name: string; is_active: boolean }>(
-      'SELECT id, name, is_active FROM locations WHERE id = ANY($1)',
-      [[input.originLocationId, input.destinationLocationId]]
-    );
-    if (locs.rows.length !== 2 || locs.rows.some((l) => !l.is_active)) {
-      throw ApiError.badRequest('Ubicacion de origen o destino invalida');
-    }
+  if (input.originLocationId === input.destinationLocationId) {
+    throw ApiError.badRequest('El origen y el destino deben ser distintos');
+  }
+  await validateTransferItems(c, input.items);
+  const locs = await c.query<{ id: number; name: string; is_active: boolean }>(
+    'SELECT id, name, is_active FROM locations WHERE id = ANY($1)',
+    [[input.originLocationId, input.destinationLocationId]]
+  );
+  if (locs.rows.length !== 2 || locs.rows.some((l) => !l.is_active)) {
+    throw ApiError.badRequest('Ubicación de origen o destino inválida');
+  }
 
-    const qtySum = input.items.reduce((s, it) => s + it.quantity, 0);
-    const context = { qty_sum: qtySum, location_id: input.originLocationId, user_role: user.role };
+  const qtySum = input.items.reduce((sum, item) => sum + item.quantity, 0);
+  const context = { qty_sum: qtySum, location_id: input.originLocationId, user_role: user.role };
+  const rules = await evaluateBusinessRules('TRANSFER', 'BEFORE_CREATE', context);
+  const requiresApproval = rules.some((rule) => rule.action.require_approval);
+  const status: 'BORRADOR' | 'PENDIENTE_DESPACHO' = requiresApproval ? 'BORRADOR' : 'PENDIENTE_DESPACHO';
 
-    // Evaluar reglas de negocio ANTES de crear
-    const rules = await evaluateBusinessRules('TRANSFER', 'BEFORE_CREATE', context);
-    const requiresApproval = rules.some(r => r.action.require_approval);
-    let status: 'BORRADOR' | 'EN_TRANSITO' = 'EN_TRANSITO';
-    let approvalRequestId: number | null = null;
+  const number = await nextDocNumber(c, 'transfer');
+  const driverUserId = input.driverUserId ?? input.driverId ?? null;
+  const inserted = await c.query<{ id: number }>(
+    `INSERT INTO transfers (number, origin_location_id, destination_location_id, notes, created_by, status,
+                            driver_user_id, driver_assigned_at, delivery_address, delivery_lat, delivery_lng, due_at, delivery_observations)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+    [
+      number, input.originLocationId, input.destinationLocationId, input.notes?.trim() || null,
+      user.id, status, driverUserId, driverUserId ? new Date() : null,
+      input.deliveryAddress?.trim() || null, input.deliveryLat ?? null, input.deliveryLng ?? null,
+      input.dueAt ? new Date(input.dueAt) : null, input.deliveryObservations?.trim() || null,
+    ]
+  );
+  const transferId = inserted.rows[0].id;
 
-    if (requiresApproval) {
-      status = 'BORRADOR';  // Queda en borrador hasta aprobación
-    }
+  await c.query(
+    `INSERT INTO transfer_items (transfer_id, product_id, quantity_sent)
+     SELECT $1, p, q FROM unnest($2::int[], $3::numeric[]) AS t(p, q)`,
+    [transferId, input.items.map((item) => item.productId), input.items.map((item) => item.quantity)]
+  );
 
-    const number = await nextDocNumber(c, 'transfer');
-    const driverUserId = input.driverUserId ?? input.driverId ?? null;
-    const t = await c.query<{ id: number }>(
-      `INSERT INTO transfers (number, origin_location_id, destination_location_id, notes, created_by, status,
-                              driver_user_id, driver_assigned_at, delivery_address, delivery_lat, delivery_lng, due_at, delivery_observations)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
-      [
-        number,
-        input.originLocationId,
-        input.destinationLocationId,
-        input.notes?.trim() || null,
-        user.id,
-        status,
-        driverUserId,
-        driverUserId ? new Date() : null,
-        input.deliveryAddress?.trim() || null,
-        input.deliveryLat ?? null,
-        input.deliveryLng ?? null,
-        input.dueAt ? new Date(input.dueAt) : null,
-        input.deliveryObservations?.trim() || null,
-      ]
-    );
-    const transferId = t.rows[0].id;
+  if (requiresApproval) {
+    const rule = rules.find((item) => item.action.require_approval)!;
+    await createApprovalRequest({
+      ruleId: rule.ruleId,
+      entityType: 'TRANSFER',
+      entityId: transferId,
+      entityNumber: number,
+      requestedBy: user.id,
+      context: {
+        ...context,
+        items: input.items,
+        origin: locs.rows.find((location) => location.id === input.originLocationId)?.name,
+        destination: locs.rows.find((location) => location.id === input.destinationLocationId)?.name,
+      },
+    }, c);
+  }
 
-    // Insertar items en UNA sola query (unnest)
-    await c.query(
-      `INSERT INTO transfer_items (transfer_id, product_id, quantity_sent)
-       SELECT $1, p, q FROM unnest($2::int[], $3::numeric[]) AS t(p, q)`,
-      [transferId, input.items.map(it => it.productId), input.items.map(it => it.quantity)]
-    );
-
-    // Si requiere aprobación, crear solicitud y NO reservar/consumir aún
-    if (requiresApproval) {
-      const rule = rules.find(r => r.action.require_approval)!;
-      await createApprovalRequest({
-        ruleId: rule.ruleId,
-        entityType: 'TRANSFER',
-        entityId: transferId,
-        entityNumber: number,
-        requestedBy: user.id,
-        context: { ...context, items: input.items, origin: locs.rows.find(l => l.id === input.originLocationId)?.name, destination: locs.rows.find(l => l.id === input.destinationLocationId)?.name },
-      }, c);
-      await writeAudit(c, { userId: user.id, action: 'TRANSFER_CREATE_PENDING_APPROVAL', entity: 'transfer', entityId: transferId, details: { number, requiresApproval: true, rules: rules.map(r => r.ruleCode) }, ip });
-      return { id: transferId, number, status: 'BORRADOR', requiresApproval: true };
-    }
-
-    // ===== RESERVAR + CONSUMIR stock en origen (atómico) =====
-    const reservationInputs = input.items.map(it => ({
-      referenceType: 'TRANSFER' as const,
-      referenceId: transferId,
-      productId: it.productId,
-      sourceLocationId: input.originLocationId,
-      quantity: it.quantity,
-      reservedBy: user.id,
-      expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000), // 24h para transferencias
-    }));
-
-    const reservations = await reserveStockBatch(c, reservationInputs);
-
-    for (let i = 0; i < input.items.length; i++) {
-      const it = input.items[i];
-      const reservation = reservations[i];
-      
-      const consumeResult = await consumeReservation(c, {
-        reservationId: reservation.reservationId,
-        quantity: it.quantity,
-        consumedBy: user.id,
-        movementType: 'TRANS_SALIDA',
-        reason: `Envio a transferencia ${number}`,
-      });
-      
-      if (!consumeResult.success) {
-        throw ApiError.conflict(`Error al consumir reserva: ${consumeResult.message}`);
-      }
-    }
-
-    // Registrar dispatched_by y dispatched_at (quien despacha)
-    await c.query(
-      `UPDATE transfers SET dispatched_by = $1, dispatched_at = now() WHERE id = $2`,
-      [user.id, transferId]
-    );
-
-    await writeAudit(c, {
-      userId: user.id, action: 'TRANSFER_CREATE', entity: 'transfer', entityId: transferId,
-      details: { number, origin: input.originLocationId, destination: input.destinationLocationId, dispatchedBy: user.id }, ip,
-    });
-    return { id: transferId, number, status: 'EN_TRANSITO', requiresApproval: false };
+  await writeAudit(c, {
+    userId: user.id,
+    action: requiresApproval ? 'TRANSFER_CREATE_PENDING_APPROVAL' : 'TRANSFER_CREATE_PENDING_DISPATCH',
+    entity: 'transfer',
+    entityId: transferId,
+    details: {
+      number,
+      origin: input.originLocationId,
+      destination: input.destinationLocationId,
+      requiresApproval,
+      stockChanged: false,
+    },
+    ip,
+  });
+  return { id: transferId, number, status, requiresApproval };
 }
 
 export async function createTransfer(user: AuthUser, ip: string | undefined, input: TransferDraftInput) {
@@ -173,83 +133,121 @@ export async function createTransfer(user: AuthUser, ip: string | undefined, inp
 }
 
 /**
- * Aprobar transferencia en borrador: reserva y consume stock, pasa a EN_TRANSITO
+ * Aprobar solicitud: no modifica stock; deja la transferencia pendiente de despacho físico.
  */
 export async function approveTransfer(user: AuthUser, ip: string | undefined, id: number) {
   return withTx(async (c) => {
-    const t = await c.query<{ id: number; number: string; status: string; origin_location_id: number; destination_location_id: number; created_by: number }>(
-      'SELECT id, number, status, origin_location_id, destination_location_id, created_by FROM transfers WHERE id = $1 FOR UPDATE', [id]
+    const result = await c.query<{
+      id: number; number: string; status: string; origin_location_id: number;
+      destination_location_id: number; created_by: number;
+    }>(
+      'SELECT id, number, status, origin_location_id, destination_location_id, created_by FROM transfers WHERE id = $1 FOR UPDATE',
+      [id]
     );
-    const transfer = t.rows[0];
+    const transfer = result.rows[0];
     if (!transfer) throw ApiError.notFound('Transferencia no encontrada');
-    if (transfer.status !== 'BORRADOR') throw ApiError.conflict('Solo se pueden aprobar transferencias en borrador');
+    if (transfer.status !== 'BORRADOR') throw ApiError.conflict('Solo se pueden aprobar transferencias pendientes de aprobación');
     assertTransferAccess(user, transfer.origin_location_id, transfer.destination_location_id);
 
-    // Verificar que el aprobador no sea el creador (segregación configurable)
-    const cfgAppr = await getConfirmationSetting(c, 'TRANSFER', 'APPROVE');
-    if (cfgAppr?.enabled && cfgAppr.require_different_user && !cfgAppr.allow_same_user) {
-      if (transfer.created_by === user.id) {
-        throw ApiError.forbidden('No puedes aprobar tu propia transferencia (segregación de funciones)');
-      }
+    if (transfer.created_by === user.id) {
+      throw ApiError.forbidden('La aprobación debe realizarla una persona distinta de quien creó la transferencia.');
     }
 
     const items = await c.query<{ product_id: number; quantity: string }>(
-      'SELECT product_id, quantity_sent as quantity FROM transfer_items WHERE transfer_id = $1', [id]
+      'SELECT product_id, quantity_sent AS quantity FROM transfer_items WHERE transfer_id = $1',
+      [id]
     );
-
-    const qtySum = items.rows.reduce((s, it) => s + Number(it.quantity), 0);
-    const context = { qty_sum: qtySum, location_id: transfer.origin_location_id, user_role: user.role };
-
-    // Evaluar reglas al momento de aprobar (por si cambiaron)
-    const rules = await evaluateBusinessRules('TRANSFER', 'BEFORE_CONFIRM', context);
-    const stillRequiresApproval = rules.some(r => r.action.require_approval);
-    if (stillRequiresApproval && user.role === 'EMPLEADO') {
-      throw ApiError.forbidden('Esta transferencia requiere aprobador con rol ENCARGADO o superior');
+    const qtySum = items.rows.reduce((sum, item) => sum + Number(item.quantity), 0);
+    const rules = await evaluateBusinessRules('TRANSFER', 'BEFORE_CONFIRM', {
+      qty_sum: qtySum, location_id: transfer.origin_location_id, user_role: user.role,
+    });
+    if (rules.some((rule) => rule.action.require_approval) && !['ENCARGADO', 'ADMIN'].includes(user.role)) {
+      throw ApiError.forbidden('Esta transferencia requiere aprobación de un encargado o administrador.');
     }
 
-    // Reservar y consumir
-    const reservationInputs = items.rows.map(it => ({
+    // Aprobar NO modifica stock. El depósito debe despacharla en una acción separada.
+    await c.query(
+      "UPDATE transfers SET status = 'PENDIENTE_DESPACHO' WHERE id = $1",
+      [id]
+    );
+    const resolved = await c.query<{ id: number }>(
+      `UPDATE approval_requests SET status = 'APROBADO', resolved_by = $1, resolved_at = now()
+       WHERE entity_type = 'TRANSFER' AND entity_id = $2 AND status = 'PENDIENTE'
+       RETURNING id`,
+      [user.id, id]
+    );
+    for (const approval of resolved.rows) {
+      await c.query(
+        `INSERT INTO approval_history (approval_request_id, action, performed_by, previous_status, new_status, notes)
+         VALUES ($1, 'APPROVED', $2, 'PENDIENTE', 'APROBADO', 'Aprobada; pendiente de despacho físico')`,
+        [approval.id, user.id]
+      );
+    }
+    await writeAudit(c, {
+      userId: user.id, action: 'TRANSFER_APPROVE', entity: 'transfer', entityId: id,
+      details: { number: transfer.number, approvedBy: user.id, stockChanged: false }, ip,
+    });
+    return { ok: true, status: 'PENDIENTE_DESPACHO' };
+  });
+}
+
+/** Despacho físico: solo el depósito de origen puede preparar y descontar stock. */
+export async function dispatchTransfer(user: AuthUser, ip: string | undefined, id: number) {
+  return withTx(async (c) => {
+    const result = await c.query<{
+      id: number; number: string; status: string; origin_location_id: number; created_by: number;
+    }>(
+      'SELECT id, number, status, origin_location_id, created_by FROM transfers WHERE id = $1 FOR UPDATE',
+      [id]
+    );
+    const transfer = result.rows[0];
+    if (!transfer) throw ApiError.notFound('Transferencia no encontrada');
+    if (transfer.status !== 'PENDIENTE_DESPACHO') {
+      throw ApiError.conflict('La transferencia no está pendiente de despacho.');
+    }
+    assertLocationAccess(user, transfer.origin_location_id);
+    if (transfer.created_by === user.id) {
+      throw ApiError.forbidden('El despacho debe realizarlo un encargado distinto de quien creó la solicitud.');
+    }
+
+    const items = await c.query<{ product_id: number; quantity: string }>(
+      'SELECT product_id, quantity_sent AS quantity FROM transfer_items WHERE transfer_id = $1 ORDER BY product_id',
+      [id]
+    );
+    if (!items.rows.length) throw ApiError.conflict('La transferencia no tiene productos para despachar.');
+
+    const reservations = await reserveStockBatch(c, items.rows.map((item) => ({
       referenceType: 'TRANSFER' as const,
-      referenceId: transfer.id,
-      productId: it.product_id,
+      referenceId: id,
+      productId: item.product_id,
       sourceLocationId: transfer.origin_location_id,
-      quantity: Number(it.quantity),
+      quantity: Number(item.quantity),
       reservedBy: user.id,
       expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
-    }));
+    })));
 
-    const reservations = await reserveStockBatch(c, reservationInputs);
-
-    for (let i = 0; i < items.rows.length; i++) {
-      const it = items.rows[i];
-      const consumeResult = await consumeReservation(c, {
-        reservationId: reservations[i].reservationId,
-        quantity: Number(it.quantity),
+    for (let index = 0; index < items.rows.length; index++) {
+      const item = items.rows[index];
+      const consumed = await consumeReservation(c, {
+        reservationId: reservations[index].reservationId,
+        quantity: Number(item.quantity),
         consumedBy: user.id,
         movementType: 'TRANS_SALIDA',
-        reason: `Envio a transferencia ${transfer.number} (aprobada)`,
+        reason: `Despacho de transferencia ${transfer.number}`,
       });
-      if (!consumeResult.success) {
-        throw ApiError.conflict(`Error al consumir reserva: ${consumeResult.message}`);
+      if (!consumed.success) {
+        throw ApiError.conflict(`No se pudo despachar ${transfer.number}: ${consumed.message}`);
       }
     }
 
     await c.query(
-      `UPDATE transfers SET status = 'EN_TRANSITO', dispatched_by = $1, dispatched_at = now() WHERE id = $2`,
+      "UPDATE transfers SET status = 'EN_TRANSITO', dispatched_by = $1, dispatched_at = now() WHERE id = $2",
       [user.id, id]
     );
-
     await writeAudit(c, {
-      userId: user.id, action: 'TRANSFER_APPROVE', entity: 'transfer', entityId: id,
-      details: { number: transfer.number, approvedBy: user.id }, ip,
+      userId: user.id, action: 'TRANSFER_DISPATCH', entity: 'transfer', entityId: id,
+      details: { number: transfer.number, dispatchedBy: user.id, stockChanged: true }, ip,
     });
-
-    // Resolver solicitud de aprobación si existe
-    await c.query(
-      `UPDATE approval_requests SET status = 'APROBADO', resolved_by = $1, resolved_at = now() WHERE entity_type = 'TRANSFER' AND entity_id = $2 AND status = 'PENDIENTE'`,
-      [user.id, id]
-    );
-
     return { ok: true, status: 'EN_TRANSITO' };
   });
 }
@@ -259,14 +257,28 @@ export async function approveTransfer(user: AuthUser, ip: string | undefined, id
  */
 export async function rejectTransfer(user: AuthUser, ip: string | undefined, id: number, reason: string) {
   return withTx(async (c) => {
-    const t = await c.query<{ id: number; number: string; status: string }>(
-      'SELECT id, number, status FROM transfers WHERE id = $1 FOR UPDATE', [id]
+    const t = await c.query<{ id: number; number: string; status: string; origin_location_id: number; destination_location_id: number; created_by: number }>(
+      'SELECT id, number, status, origin_location_id, destination_location_id, created_by FROM transfers WHERE id = $1 FOR UPDATE', [id]
     );
     if (!t.rows[0]) throw ApiError.notFound('Transferencia no encontrada');
+    assertTransferAccess(user, t.rows[0].origin_location_id, t.rows[0].destination_location_id);
+    if (t.rows[0].created_by === user.id) throw ApiError.forbidden('No podés rechazar una solicitud que vos mismo creaste.');
+    if (!['ENCARGADO', 'ADMIN'].includes(user.role)) throw ApiError.forbidden('Solo un encargado o administrador puede rechazar una transferencia.');
     if (t.rows[0].status !== 'BORRADOR') throw ApiError.conflict('Solo se pueden rechazar transferencias en borrador');
 
     await c.query(`UPDATE transfers SET status = 'ANULADO', voided_by = $1, voided_at = now(), void_reason = $2 WHERE id = $3`, [user.id, `Rechazada: ${reason}`, id]);
-    await c.query(`UPDATE approval_requests SET status = 'RECHAZADO', resolved_by = $1, resolved_at = now(), resolution_notes = $2 WHERE entity_type = 'TRANSFER' AND entity_id = $3 AND status = 'PENDIENTE'`, [user.id, reason, id]);
+    const rejected = await c.query<{ id: number }>(
+      `UPDATE approval_requests SET status = 'RECHAZADO', resolved_by = $1, resolved_at = now(), resolution_notes = $2
+       WHERE entity_type = 'TRANSFER' AND entity_id = $3 AND status = 'PENDIENTE' RETURNING id`,
+      [user.id, reason, id]
+    );
+    for (const approval of rejected.rows) {
+      await c.query(
+        `INSERT INTO approval_history (approval_request_id, action, performed_by, previous_status, new_status, notes)
+         VALUES ($1, 'REJECTED', $2, 'PENDIENTE', 'RECHAZADO', $3)`,
+        [approval.id, user.id, reason]
+      );
+    }
     await writeAudit(c, { userId: user.id, action: 'TRANSFER_REJECT', entity: 'transfer', entityId: id, details: { reason }, ip });
     return { ok: true };
   });
@@ -277,8 +289,8 @@ export async function receiveTransfer(
   items: { itemId: number; quantityReceived: number }[]
 ) {
   return withTx(async (c) => {
-    const t = await c.query<{ id: number; number: string; status: string; destination_location_id: number; origin_location_id: number }>(
-      'SELECT id, number, status, destination_location_id, origin_location_id FROM transfers WHERE id = $1 FOR UPDATE',
+    const t = await c.query<{ id: number; number: string; status: string; destination_location_id: number; origin_location_id: number; created_by: number; dispatched_by: number | null }>(
+      'SELECT id, number, status, destination_location_id, origin_location_id, created_by, dispatched_by FROM transfers WHERE id = $1 FOR UPDATE',
       [id]
     );
     const transfer = t.rows[0];
@@ -288,13 +300,13 @@ export async function receiveTransfer(
       throw ApiError.conflict(`La transferencia ${transfer.number} no admite nuevas recepciones (estado: ${transfer.status})`);
     }
 
-    // Segregación: quien recibe NO puede ser quien despachó (configurable).
-    const dispatched = await c.query<{ dispatched_by: number }>('SELECT dispatched_by FROM transfers WHERE id = $1', [id]);
-    const cfgRecv = await getConfirmationSetting(c, 'TRANSFER', 'RECEIVE');
-    if (cfgRecv?.enabled && cfgRecv.require_different_user && !cfgRecv.allow_same_user) {
-      if (dispatched.rows[0]?.dispatched_by === user.id) {
-        throw ApiError.forbidden('No puedes recibir una transferencia que tú mismo despachaste (segregación de funciones)');
-      }
+    // Invariante de base de datos: el receptor nunca puede ser el despachante.
+    // También separamos creador y receptor para conservar trazabilidad del circuito.
+    if (transfer.dispatched_by === user.id) {
+      throw ApiError.forbidden('La recepción debe confirmarla una persona distinta de quien despachó la transferencia.');
+    }
+    if (transfer.created_by === user.id) {
+      throw ApiError.forbidden('La recepción debe confirmarla una persona distinta de quien creó la solicitud.');
     }
 
     const dbItems = await c.query<{
@@ -401,10 +413,11 @@ export async function receiveTransfer(
  */
 export async function verifyTransferReceipt(user: AuthUser, ip: string | undefined, id: number) {
   return withTx(async (c) => {
-    const t = await c.query<{ id: number; number: string; status: string; received_by: number }>(
-      'SELECT id, number, status, received_by FROM transfers WHERE id = $1 FOR UPDATE', [id]
+    const t = await c.query<{ id: number; number: string; status: string; received_by: number; destination_location_id: number }>(
+      'SELECT id, number, status, received_by, destination_location_id FROM transfers WHERE id = $1 FOR UPDATE', [id]
     );
     if (!t.rows[0]) throw ApiError.notFound('Transferencia no encontrada');
+    assertLocationAccess(user, t.rows[0].destination_location_id);
     if (!['RECIBIDO', 'RECIBIDO_CON_DIF'].includes(t.rows[0].status)) {
       throw ApiError.conflict('Solo se pueden verificar transferencias recibidas');
     }
@@ -531,7 +544,7 @@ export async function voidTransfer(user: AuthUser, ip: string | undefined, id: n
   });
 }
 
-export async function getTransfer(id: number) {
+export async function getTransfer(id: number, user: AuthUser) {
   // Lectura pura: sin transaccion (antes withTx = BEGIN/COMMIT de regalo)
   const c = await pool.connect();
   try {
@@ -553,6 +566,7 @@ export async function getTransfer(id: number) {
        WHERE t.id = $1`, [id]
     );
     if (!head.rows[0]) return null;
+    assertTransferAccess(user, Number(head.rows[0].origin_location_id), Number(head.rows[0].destination_location_id));
     const items = await c.query(
       `SELECT ti.id, ti.product_id, ti.quantity_sent, ti.quantity_received,
               p.code, p.name, p.unit
@@ -565,11 +579,12 @@ export async function getTransfer(id: number) {
   }
 }
 
-export async function listTransfers(opts: { status?: string; locationId?: number; page: number; pageSize: number; offset: number }) {
+export async function listTransfers(opts: { status?: string; locationId?: number; locationIds?: number[]; page: number; pageSize: number; offset: number }) {
   const params: unknown[] = [];
   const where: string[] = [];
   if (opts.status) { params.push(opts.status); where.push(`t.status = $${params.length}`); }
-  if (opts.locationId) { params.push(opts.locationId); where.push(`(t.origin_location_id = $${params.length} OR t.destination_location_id = $${params.length})`); }
+  if (opts.locationId) { params.push(opts.locationId); where.push(`(t.origin_location_id = ${params.length} OR t.destination_location_id = ${params.length})`); }
+  if (opts.locationIds?.length) { params.push(opts.locationIds); where.push(`(t.origin_location_id = ANY(${params.length}::int[]) OR t.destination_location_id = ANY(${params.length}::int[]))`); }
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
   // Un solo round-trip: el total viene en cada fila con COUNT(*) OVER()
   const rows = await query<{ total?: string }>(

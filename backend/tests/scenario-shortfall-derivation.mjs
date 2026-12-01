@@ -198,7 +198,8 @@ async function main() {
       items: [{ productId: pid, quantityDelivered: 7 }],
     },
   });
-  ok(pickup.status === 200, 'Retiro confirmado');
+  if (pickup.status !== 200) console.error('    -> retiro:', JSON.stringify(pickup.json));
+  ok(pickup.status === 200, `Retiro confirmado (HTTP ${pickup.status}; respuesta=${JSON.stringify(pickup.json)})`);
 
   stock = (await api('GET', `/products/${pid}`, { token: T })).json.stock;
   ok(stockAt(stock, suc1.id) === 3, 'SUC1 bajo a 3 (10 - 7 retiradas)');
@@ -233,11 +234,16 @@ async function main() {
   ok(confirm2.status === 200, 'Segunda entrega confirmada con derivacion');
   ok(!!confirm2.json?.pendingDelivery?.id, 'Se genero una segunda orden de retiro');
 
+  // El permiso deliveries.void lo conserva ADMIN. El segundo autorizador
+  // debe ser un usuario ENCARGADO distinto del administrador que solicita.
+  const encargMe = await api('GET', '/auth/me', { token: TE });
+  const encargadoId = encargMe.json?.user?.id;
   const voidRes = await api('POST', `/deliveries/${draft2.json.id}/void`, {
-    token: TE,
-    body: { reason: 'Anulacion del escenario de prueba', voidApprovedBy: 1 },
+    token: T,
+    body: { reason: 'Anulacion del escenario de prueba', voidApprovedBy: encargadoId },
   });
-  ok(voidRes.status === 200, 'Anulacion de la entrega PARCIAL aceptada (doble autorizacion)');
+  if (voidRes.status !== 200) console.error('    -> anulacion:', JSON.stringify(voidRes.json));
+  ok(voidRes.status === 200, `Anulacion de la entrega PARCIAL aceptada (HTTP ${voidRes.status}; respuesta=${JSON.stringify(voidRes.json)})`);
 
   const voided = (await api('GET', `/deliveries/${draft2.json.id}`, { token: T })).json.delivery;
   ok(voided.status === 'ANULADO', 'Entrega en estado ANULADO');

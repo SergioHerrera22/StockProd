@@ -285,13 +285,17 @@ export default function Entries() {
         open={pickerOpen}
         onClose={() => setPickerOpen(false)}
         locationId={Number(newLocation)}
-        onPick={(p: StockRow) =>
-          setLines((prev) =>
-            prev.some((l) => l.productId === p.id)
-              ? prev.map((l) => l.productId === p.id ? { ...l, quantity: l.quantity + 1 } : l)
-              : [...prev, { productId: p.id, code: p.code, name: p.name, quantity: 1 }]
-          )
-        }
+        multiple
+        onPick={() => {}}
+        onPickMany={(products: StockRow[]) => setLines((prev) => {
+          const next = [...prev];
+          for (const p of products) {
+            const index = next.findIndex((line) => line.productId === p.id);
+            if (index >= 0) next[index] = { ...next[index], quantity: next[index].quantity + 1 };
+            else next.push({ productId: p.id, code: p.code, name: p.name, quantity: 1 });
+          }
+          return next;
+        })}
       />
 
       {/* Detalle */}

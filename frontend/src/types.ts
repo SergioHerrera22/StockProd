@@ -151,7 +151,7 @@ export interface EntryItem {
 export interface Transfer {
   id: number;
   number: string;
-  status: 'EN_TRANSITO' | 'RECIBIDO' | 'RECIBIDO_CON_DIF' | 'ANULADO';
+  status: 'BORRADOR' | 'PENDIENTE_DESPACHO' | 'EN_TRANSITO' | 'RECIBIDO' | 'RECIBIDO_CON_DIF' | 'ANULADO';
   origin_location_id: number;
   destination_location_id: number;
   origin_name?: string;
@@ -159,6 +159,8 @@ export interface Transfer {
   notes: string | null;
   created_by_name?: string;
   received_by_name?: string | null;
+  dispatched_by_name?: string | null;
+  dispatched_at?: string | null;
   created_at: string;
   received_at?: string | null;
   items?: TransferItem[];
@@ -233,6 +235,7 @@ export interface UserRow {
   location_name: string | null;
   is_active: boolean;
   restrict_to_location: boolean;
+  allowed_location_ids?: number[];
   permissions?: import('./lib/permissions').Permission[] | null;
   last_login_at: string | null;
 }

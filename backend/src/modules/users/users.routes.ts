@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
+import type { PoolClient } from 'pg';
 import { query, withTx } from '../../db/pool';
 import { ApiError } from '../../lib/errors';
 import { asyncH } from '../../middleware/errorHandler';
@@ -16,6 +17,7 @@ const userSchema = z.object({
   fullName: z.string().min(3).max(120),
   role: z.enum(['ADMIN', 'ENCARGADO', 'EMPLEADO', 'TRANSPORTE']),
   defaultLocationId: z.number().int().positive().nullable().optional(),
+  allowedLocationIds: z.array(z.number().int().positive()).max(100).optional(),
   password: z.string().min(6).max(100).optional(),
   isActive: z.boolean().optional(),
   restrictToLocation: z.boolean().optional(),
@@ -28,13 +30,28 @@ function validateRestriction(data: { restrictToLocation?: boolean; defaultLocati
   }
 }
 
+function validateLocationScope(data: { defaultLocationId?: number | null; allowedLocationIds?: number[] }) {
+  if (data.allowedLocationIds?.length && data.defaultLocationId && !data.allowedLocationIds.includes(data.defaultLocationId)) {
+    throw ApiError.badRequest('La ubicación habitual debe estar incluida entre las ubicaciones autorizadas.');
+  }
+}
+
+async function validateAllowedLocations(c: PoolClient, ids?: number[]) {
+  if (!ids?.length) return;
+  const unique = [...new Set(ids)];
+  const result = await c.query('SELECT id FROM locations WHERE id = ANY($1::int[]) AND is_active = true', [unique]);
+  if (result.rows.length !== unique.length) {
+    throw ApiError.badRequest('Una o más ubicaciones autorizadas no existen o están inactivas.');
+  }
+}
+
 router.get(
   '/',
   requirePerm('users.manage'),
   asyncH(async (_req, res) => {
     const r = await query(
       `SELECT u.id, u.username, u.full_name, u.role_code, u.default_location_id,
-              l.name AS location_name, u.is_active, u.restrict_to_location, u.permissions, u.last_login_at, u.created_at
+              l.name AS location_name, u.is_active, u.restrict_to_location, u.allowed_location_ids, u.permissions, u.last_login_at, u.created_at
        FROM users u
        LEFT JOIN locations l ON l.id = u.default_location_id
        ORDER BY u.username`
@@ -53,10 +70,12 @@ router.post(
 
     const created = await withTx(async (c) => {
       validateRestriction(data);
+      validateLocationScope(data);
+      await validateAllowedLocations(c, data.allowedLocationIds);
       const r = await c.query<{ id: number }>(
-        `INSERT INTO users (username, password_hash, full_name, role_code, default_location_id, restrict_to_location, permissions)
-         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-        [data.username, hash, data.fullName, data.role, data.defaultLocationId ?? null, data.restrictToLocation ?? false, data.permissions == null ? null : JSON.stringify(data.permissions)]
+        `INSERT INTO users (username, password_hash, full_name, role_code, default_location_id, restrict_to_location, allowed_location_ids, permissions)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+        [data.username, hash, data.fullName, data.role, data.defaultLocationId ?? null, data.restrictToLocation ?? false, data.allowedLocationIds ?? [], data.permissions == null ? null : JSON.stringify(data.permissions)]
       );
       await writeAudit(c, {
         userId: req.user!.id, action: 'USER_CREATE', entity: 'user',
@@ -77,13 +96,20 @@ router.put(
     const data = userSchema.partial().parse(req.body);
     if (data.password) throw ApiError.badRequest('Usa la opcion de restablecer contraseña');
 
-    const current = await query('SELECT id FROM users WHERE id = $1', [id]);
-    if (!current.rows[0]) throw ApiError.notFound('Usuario no encontrado');
+    const current = await query<{ id: number; default_location_id: number | null; restrict_to_location: boolean; allowed_location_ids: number[] }>(
+      'SELECT id, default_location_id, restrict_to_location, allowed_location_ids FROM users WHERE id = $1', [id]
+    );
+    const existing = current.rows[0];
+    if (!existing) throw ApiError.notFound('Usuario no encontrado');
 
-    const locParam = data.defaultLocationId === undefined ? null : data.defaultLocationId;
-    validateRestriction(data);
+    const nextDefaultLocationId = data.defaultLocationId === undefined ? existing.default_location_id : data.defaultLocationId;
+    const nextRestriction = data.restrictToLocation === undefined ? existing.restrict_to_location : data.restrictToLocation;
+    validateRestriction({ restrictToLocation: nextRestriction, defaultLocationId: nextDefaultLocationId });
+    const nextAllowedLocationIds = data.allowedLocationIds ?? existing.allowed_location_ids ?? [];
+    validateLocationScope({ defaultLocationId: nextDefaultLocationId, allowedLocationIds: nextAllowedLocationIds });
 
     await withTx(async (c) => {
+      await validateAllowedLocations(c, data.allowedLocationIds);
       await c.query(
         `UPDATE users SET
            username = COALESCE($1, username),
@@ -92,15 +118,17 @@ router.put(
            default_location_id = $4,
            is_active = COALESCE($5, is_active),
            restrict_to_location = COALESCE($6, restrict_to_location),
-           permissions = CASE WHEN $7::boolean THEN $8::jsonb ELSE permissions END
-         WHERE id = $9`,
+           allowed_location_ids = COALESCE($7::integer[], allowed_location_ids),
+           permissions = CASE WHEN $8::boolean THEN $9::jsonb ELSE permissions END
+         WHERE id = $10`,
         [
           data.username ?? null,
           data.fullName ?? null,
           data.role ?? null,
-          locParam,
+          nextDefaultLocationId,
           data.isActive ?? null,
           data.restrictToLocation ?? null,
+          data.allowedLocationIds ?? null,
           data.permissions !== undefined,
           data.permissions === null ? null : JSON.stringify(data.permissions ?? []),
           id,

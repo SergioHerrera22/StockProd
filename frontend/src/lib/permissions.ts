@@ -4,7 +4,7 @@
 export type Role = 'ADMIN' | 'ENCARGADO' | 'EMPLEADO' | 'TRANSPORTE';
 
 export type Permission =
-  | 'products.read' | 'products.write' | 'categories.write' | 'products.import' | 'suppliers.manage'
+  | 'products.read' | 'products.write' | 'products.barcode.write' | 'categories.write' | 'products.import' | 'suppliers.manage'
   | 'stock.read' | 'stock.adjust'
   | 'deliveries.read' | 'deliveries.write' | 'deliveries.confirm' | 'deliveries.void' | 'deliveries.approve'
   | 'entries.read' | 'entries.write' | 'entries.confirm' | 'entries.void' | 'entries.approve'
@@ -21,44 +21,41 @@ export type Permission =
   | 'settings.write';
 
 const ENCARGADO: Permission[] = [
-  'products.read', 'products.write', 'categories.write', 'suppliers.manage',
-  'stock.read', 'stock.adjust', 'merchandise_requests.use',
-  'deliveries.read', 'deliveries.write', 'deliveries.confirm', 'deliveries.void', 'deliveries.approve',
-  'entries.read', 'entries.write', 'entries.confirm', 'entries.void', 'entries.approve',
-  'transfers.read', 'transfers.write', 'transfers.receive', 'transfers.dispatch', 'transfers.verify', 'transfers.void', 'transfers.approve',
-  'counts.read', 'counts.write', 'counts.apply', 'counts.void', 'counts.approve',
-  'movements.read', 'dashboard.read', 'reports.read',
-  'locations.read',
-  'tracking.read', 'tracking.write', 'tracking.gps',
-  'approvals.read', 'approvals.approve',
-  'alerts.read', 'alerts.manage',
+  'products.read',
+  'stock.read', 'stock.adjust',
+  'deliveries.read', 'deliveries.confirm',
+  'entries.read', 'entries.write', 'entries.confirm',
+  'merchandise_requests.use', 'merchandise_requests.manage',
+  'transfers.read', 'transfers.write', 'transfers.dispatch', 'transfers.receive', 'transfers.verify', 'transfers.approve',
+  'counts.read', 'counts.write', 'counts.apply',
+  'movements.read',
 ];
 
 const EMPLEADO: Permission[] = [
-  'products.read',
-  'stock.read', 'merchandise_requests.use',
+  'products.read', 'products.barcode.write',
+  'stock.read',
   'deliveries.read', 'deliveries.write', 'deliveries.confirm',
-  'movements.read', 'dashboard.read',
-  'locations.read',
-  'tracking.read', 'tracking.gps',
-  'approvals.read',
-  'alerts.read',
+  'transfers.read', 'transfers.write',
 ];
 
 export const PERMISSIONS: Record<Role, Permission[]> = {
   ADMIN: [
-    ...ENCARGADO, 'merchandise_requests.manage',
-    'locations.manage', 'users.manage', 'users.read', 'audit.read', 'settings.write',
+    ...ENCARGADO, ...EMPLEADO, 'products.write', 'products.import', 'categories.write', 'suppliers.manage',
+    'deliveries.void', 'deliveries.approve', 'entries.void', 'entries.approve',
+    'transfers.verify', 'transfers.void', 'transfers.approve', 'counts.void', 'counts.approve',
+    'dashboard.read', 'reports.read', 'locations.read', 'locations.manage',
+    'tracking.read', 'tracking.write', 'tracking.gps', 'users.manage', 'users.read', 'audit.read',
+    'approvals.read', 'approvals.approve', 'alerts.read', 'alerts.manage', 'settings.write',
   ],
   ENCARGADO,
   EMPLEADO,
   // Espejo exacto del backend: chofer de transporte solo consulta/opera GPS.
-  TRANSPORTE: ['locations.read', 'tracking.read', 'tracking.gps'],
+  TRANSPORTE: ['locations.read', 'tracking.read', 'tracking.gps', 'deliveries.read', 'stock.read'],
 };
 
 /** Lista canónica que consume el editor de permisos. */
 export const ALL_PERMISSIONS: Permission[] = [
-  'products.read', 'products.write', 'categories.write', 'products.import', 'suppliers.manage',
+  'products.read', 'products.write', 'products.barcode.write', 'categories.write', 'products.import', 'suppliers.manage',
   'stock.read', 'stock.adjust', 'merchandise_requests.use', 'merchandise_requests.manage',
   'deliveries.read', 'deliveries.write', 'deliveries.confirm', 'deliveries.void', 'deliveries.approve',
   'entries.read', 'entries.write', 'entries.confirm', 'entries.void', 'entries.approve',
@@ -87,6 +84,7 @@ export interface PermissionGroup {
 const PERMISSION_LABELS: Record<Permission, { label: string; description: string }> = {
   'products.read': { label: 'Ver productos', description: 'Consultar el catálogo de productos.' },
   'products.write': { label: 'Crear y editar productos', description: 'Dar de alta y modificar productos.' },
+  'products.barcode.write': { label: 'Cargar códigos de barras', description: 'Asignar, corregir o generar códigos de barras sin editar el resto del producto.' },
   'categories.write': { label: 'Gestionar categorías', description: 'Crear y modificar categorías.' },
   'products.import': { label: 'Importar productos', description: 'Importar productos desde archivos.' },
   'suppliers.manage': { label: 'Gestionar proveedores', description: 'Crear, editar y administrar proveedores.' },
@@ -145,12 +143,12 @@ function permissionGroup(key: string, label: string, description: string, icon: 
 }
 
 export const PERMISSION_GROUPS: PermissionGroup[] = [
-  permissionGroup('products', 'Productos', 'Catálogo, categorías y proveedores.', '📦', ['products.read', 'products.write', 'categories.write', 'products.import', 'suppliers.manage']),
+  permissionGroup('products', 'Productos', 'Consulta del catálogo y edición específica de códigos de barras.', '📦', ['products.read', 'products.barcode.write', 'products.write', 'categories.write', 'products.import', 'suppliers.manage']),
   permissionGroup('stock', 'Stock', 'Consulta y ajustes de existencias.', '🏷️', ['stock.read', 'stock.adjust']),
   permissionGroup('deliveries', 'Entregas', 'Preparación, confirmación y aprobación de entregas.', '🚚', ['deliveries.read', 'deliveries.write', 'deliveries.confirm', 'deliveries.void', 'deliveries.approve']),
   permissionGroup('entries', 'Entradas', 'Ingresos de mercadería y sus aprobaciones.', '📥', ['entries.read', 'entries.write', 'entries.confirm', 'entries.void', 'entries.approve']),
   permissionGroup('merchandise_requests', 'Pedidos de mercadería', 'Pedidos entre sucursales y Depósito Central.', '📦', ['merchandise_requests.use', 'merchandise_requests.manage']),
-  permissionGroup('transfers', 'Transferencias', 'Movimientos entre sucursales y depósitos.', '🔁', ['transfers.read', 'transfers.write', 'transfers.dispatch', 'transfers.receive', 'transfers.verify', 'transfers.void', 'transfers.approve']),
+  permissionGroup('transfers', 'Transferencias', 'Solicitar, despachar y recibir movimientos entre ubicaciones.', '🔁', ['transfers.read', 'transfers.write', 'transfers.dispatch', 'transfers.receive', 'transfers.verify', 'transfers.void', 'transfers.approve']),
   permissionGroup('counts', 'Inventarios', 'Conteos físicos y aplicación de diferencias.', '📋', ['counts.read', 'counts.write', 'counts.apply', 'counts.void', 'counts.approve']),
   permissionGroup('operations', 'Operaciones', 'Movimientos y panel de control.', '📊', ['movements.read', 'dashboard.read', 'reports.read']),
   permissionGroup('locations', 'Ubicaciones', 'Consulta y administración de sucursales.', '📍', ['locations.read', 'locations.manage']),
@@ -167,27 +165,21 @@ export function samePermissions(a: readonly Permission[], b: readonly Permission
 }
 
 export function hasPermission(role: Role | undefined | null, permission: Permission, custom?: Permission[] | null): boolean {
+  if (role === 'ADMIN') return true;
   if (custom !== undefined && custom !== null) return custom.includes(permission);
   if (!role) return false;
   return PERMISSIONS[role]?.includes(permission) ?? false;
 }
 
 export function hasPermissionWithFallback(role: Role | undefined | null, permission: Permission, userPermissions: Permission[] | null | undefined): boolean {
-  // Si hay permisos de usuario personalizados (desde la BD), usarlos primero
-  const perms = userPermissions ?? [];
-  if (perms.length > 0) {
-    if (perms.includes(permission)) return true;
-    // Si el usuario tiene permisos custom pero no este específico, verificar rol
-  }
-  // Fallback a la matriz de roles
-  if (role === 'ADMIN' && (permission === 'merchandise_requests.use' || permission === 'merchandise_requests.manage')) return true;
-  if (!role) return false;
-  return PERMISSIONS[role]?.includes(permission) ?? false;
+  // La interfaz replica exactamente la autorización del backend: una lista
+  // personalizada es autoritativa; solo null/undefined hereda el rol.
+  return hasPermission(role, permission, userPermissions);
 }
 
 export const ROLE_LABEL: Record<Role, string> = {
   ADMIN: 'Administrador',
   ENCARGADO: 'Encargado',
-  EMPLEADO: 'Empleado',
+  EMPLEADO: 'Vendedor',
   TRANSPORTE: 'Transporte',
 };

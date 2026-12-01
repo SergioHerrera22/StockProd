@@ -4,6 +4,35 @@ import {
 } from '../lib/permissions';
 import { Badge, Button } from './ui';
 
+const PERMISSION_DEPENDENCIES: Partial<Record<Permission, Permission[]>> = {
+  'products.write': ['products.read'],
+  'products.import': ['products.read'],
+  'products.barcode.write': ['products.read'],
+  'stock.adjust': ['stock.read'],
+  'deliveries.write': ['deliveries.read'],
+  'deliveries.confirm': ['deliveries.read'],
+  'deliveries.void': ['deliveries.read'],
+  'deliveries.approve': ['deliveries.read'],
+  'entries.write': ['entries.read'],
+  'entries.confirm': ['entries.read'],
+  'entries.void': ['entries.read'],
+  'entries.approve': ['entries.read'],
+  'transfers.write': ['transfers.read'],
+  'transfers.dispatch': ['transfers.read'],
+  'transfers.receive': ['transfers.read'],
+  'transfers.verify': ['transfers.read'],
+  'transfers.void': ['transfers.read'],
+  'transfers.approve': ['transfers.read'],
+  'counts.write': ['counts.read'],
+  'counts.apply': ['counts.read'],
+  'counts.void': ['counts.read'],
+  'counts.approve': ['counts.read'],
+  'tracking.write': ['tracking.read'],
+  'tracking.gps': ['tracking.read'],
+  'approvals.approve': ['approvals.read'],
+  'alerts.manage': ['alerts.read'],
+};
+
 interface Props {
   role: Role;
   value: Permission[];
@@ -26,6 +55,15 @@ export function PermissionsEditor({
     if (readOnly) return;
     // Nunca quitar un permiso bloqueado que ya estaba activo.
     const set = new Set(next);
+    // Cada acción operativa arrastra su permiso de lectura; al quitar lectura,
+    // también se quitan las acciones que dependen de ella.
+    for (const permission of [...set]) {
+      for (const dependency of PERMISSION_DEPENDENCIES[permission] ?? []) set.add(dependency);
+    }
+    for (const permission of ALL_PERMISSIONS) {
+      const dependencies = PERMISSION_DEPENDENCIES[permission] ?? [];
+      if (dependencies.some((dependency) => !set.has(dependency))) set.delete(permission);
+    }
     for (const permission of locked) {
       if (selected.has(permission)) set.add(permission);
     }

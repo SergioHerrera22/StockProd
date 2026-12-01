@@ -112,7 +112,9 @@ router.get('/scan/:barcode', asyncH(async (req: Request, res: Response) => {
  * Body: ConfirmPickupSchema
  */
 router.post('/confirm-pickup',
-  requirePerm('deliveries.write'),
+  // Retirar mercadería de una orden derivada es una confirmación de entrega,
+  // no la creación/edición de una entrega. ENCARGADO tiene deliveries.confirm.
+  requirePerm('deliveries.confirm'),
   idempotent(asyncH(async (req: Request, res: Response) => {
     const input = ConfirmPickupSchema.parse(req.body);
     const result = await svc.confirmPickup(req.user!, req.ip, input);

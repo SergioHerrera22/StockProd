@@ -166,30 +166,45 @@ export default function DeliveryNew() {
     });
   }
 
-  /** Resuelve los códigos detectados por OCR contra el catálogo; nunca asigna por descripción aproximada. */
+  /** Resuelve texto pegado: código exacto, código normalizado y finalmente descripción única. */
   const handleImageImport = useCallback(async (rows: DeliveryImageRow[]) => {
     if (!locationId) {
       toast.warn('Primero elegí la ubicación de salida');
       return;
     }
     const unresolved: string[] = [];
+    const ambiguous: string[] = [];
     let imported = 0;
+    const normalizeCode = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('es').replace(/[^a-z0-9]/g, '');
     for (const row of rows) {
       try {
-        const res = await api<{ products: StockRow[] }>(`/stock${qs({ q: row.code, locationId, limit: 10 })}`);
-        const matches = res.products.filter((p) => p.code.trim().toLowerCase() === row.code.trim().toLowerCase());
+        const codeResult = await api<{ products: StockRow[] }>(`/stock${qs({ q: row.code, locationId, limit: 30 })}`);
+        let matches = codeResult.products.filter((p) => p.code.trim().toLocaleLowerCase('es') === row.code.trim().toLocaleLowerCase('es'));
+        if (!matches.length) {
+          matches = codeResult.products.filter((p) => normalizeCode(p.code) === normalizeCode(row.code));
+        }
+        if (!matches.length && row.description.trim()) {
+          const descriptionResult = await api<{ products: StockRow[] }>(`/stock${qs({ q: row.description, locationId, limit: 30 })}`);
+          const description = row.description.trim().toLocaleLowerCase('es');
+          matches = descriptionResult.products.filter((p) =>
+            p.name.trim().toLocaleLowerCase('es') === description ||
+            p.name.toLocaleLowerCase('es').includes(description)
+          );
+        }
         if (matches.length !== 1) {
-          unresolved.push(row.code);
+          (matches.length > 1 ? ambiguous : unresolved).push(row.code);
           continue;
         }
-        addProduct(matches[0], row.quantity);
+        // Nunca se extraen cantidades de la descripción: cada línea empieza en 1.
+        addProduct(matches[0], 1);
         imported++;
       } catch {
         unresolved.push(row.code);
       }
     }
-    if (imported) toast.success(`${imported} línea(s) de captura incorporadas. Revisá las cantidades antes de guardar.`);
-    if (unresolved.length) toast.warn(`No se encontraron por código exacto: ${Array.from(new Set(unresolved)).join(', ')}. No se agregaron.`);
+    if (imported) toast.success(`${imported} producto(s) identificados. Cantidad inicial 1; revisá y editá antes de guardar.`);
+    if (ambiguous.length) toast.warn(`Coincidencia ambigua para: ${Array.from(new Set(ambiguous)).join(', ')}. No se agregaron automáticamente.`);
+    if (unresolved.length) toast.warn(`Sin coincidencia de catálogo: ${Array.from(new Set(unresolved)).join(', ')}. No se agregaron.`);
   }, [locationId, toast]);
 
   function setQuantity(productId: number, quantity: number) {
@@ -569,7 +584,9 @@ export default function DeliveryNew() {
         open={pickerOpen}
         onClose={() => setPickerOpen(false)}
         locationId={Number(locationId)}
-        onPick={addProduct}
+        multiple
+        onPick={() => {}}
+        onPickMany={(products: StockRow[]) => products.forEach((product) => addProduct(product))}
       />
     </div>
   );

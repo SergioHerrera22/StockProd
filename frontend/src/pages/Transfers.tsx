@@ -11,6 +11,8 @@ import { ProductPicker } from '../components/ProductPicker';
 import { useToast } from '../components/Toast';
 
 const TRANSFER_STATUS: Record<Transfer['status'], { label: string; color: 'blue' | 'green' | 'amber' | 'red' }> = {
+  BORRADOR: { label: 'Pendiente de aprobación', color: 'amber' },
+  PENDIENTE_DESPACHO: { label: 'Pendiente de despacho', color: 'amber' },
   EN_TRANSITO: { label: 'En tránsito', color: 'blue' },
   RECIBIDO: { label: 'Recibida', color: 'green' },
   RECIBIDO_CON_DIF: { label: 'Con diferencias', color: 'amber' },
@@ -120,7 +122,7 @@ export default function Transfers() {
           deliveryObservations: deliveryObservations.trim() || null,
         },
       });
-      toast.success(`Transferencia ${res.number} enviada: mercadería en tránsito`);
+      toast.success(`Solicitud ${res.number} creada: no se descontó stock. Queda pendiente de aprobación o despacho.`);
       setNewOpen(false);
       setLines([]);
       void load();
@@ -137,11 +139,26 @@ export default function Transfers() {
       setDetail(res.transfer);
       const map: Record<number, string> = {};
       for (const it of res.transfer.items ?? []) {
-        map[it.id] = String(it.quantity_received ?? it.quantity_sent);
+        map[it.id] = String(Math.max(0, Number(it.quantity_sent) - Number(it.quantity_received ?? 0)));
       }
       setReceiveQty(map);
     } catch (e) {
       toast.error((e as Error).message);
+    }
+  }
+
+  async function dispatch() {
+    if (!detail) return;
+    setSaving(true);
+    try {
+      await api(`/transfers/${detail.id}/dispatch`, { method: 'POST' });
+      toast.success('Transferencia despachada: stock descontado del origen');
+      setDetail(null);
+      void load();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -205,6 +222,8 @@ export default function Transfers() {
       <Card className="mb-4 p-3">
         <Select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }} className="w-48">
           <option value="">Todos los estados</option>
+          <option value="BORRADOR">Pendiente de aprobación</option>
+          <option value="PENDIENTE_DESPACHO">Pendiente de despacho</option>
           <option value="EN_TRANSITO">En tránsito</option>
           <option value="RECIBIDO">Recibidas</option>
           <option value="RECIBIDO_CON_DIF">Con diferencias</option>
@@ -326,7 +345,7 @@ export default function Transfers() {
           <Textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
         </Field>
         <p className="mt-2 text-xs text-slate-400">
-          Al enviar se descuenta del origen. El destino recién suma el stock cuando confirma la recepción.
+          La solicitud no modifica el stock. El depósito de origen lo descuenta al confirmar el despacho; el destino lo suma al confirmar la recepción.
         </p>
       </Modal>
 
@@ -334,13 +353,17 @@ export default function Transfers() {
         open={pickerOpen}
         onClose={() => setPickerOpen(false)}
         locationId={Number(origin)}
-        onPick={(p: StockRow) =>
-          setLines((prev) =>
-            prev.some((l) => l.productId === p.id)
-              ? prev.map((l) => l.productId === p.id ? { ...l, quantity: l.quantity + 1 } : l)
-              : [...prev, { productId: p.id, code: p.code, name: p.name, quantity: 1, stockOrigin: Number(p.total_qty ?? 0) }]
-          )
-        }
+        multiple
+        onPick={() => {}}
+        onPickMany={(products: StockRow[]) => setLines((prev) => {
+          const next = [...prev];
+          for (const p of products) {
+            const index = next.findIndex((line) => line.productId === p.id);
+            if (index >= 0) next[index] = { ...next[index], quantity: next[index].quantity + 1 };
+            else next.push({ productId: p.id, code: p.code, name: p.name, quantity: 1, stockOrigin: Number(p.total_qty ?? 0) });
+          }
+          return next;
+        })}
       />
 
       {/* Detalle + recepción */}
@@ -350,9 +373,22 @@ export default function Transfers() {
         title={`Transferencia ${detail?.number ?? ''}`}
         width="lg"
         footer={
-          detail?.status === 'EN_TRANSITO' && can('transfers.receive') ? (
+          detail?.status === 'PENDIENTE_DESPACHO' && can('transfers.dispatch') ? (
+            <Button variant="success" loading={saving} onClick={dispatch}>📦 Confirmar despacho</Button>
+          ) : detail?.status === 'BORRADOR' && can('transfers.approve') ? (
+            <Button variant="success" loading={saving} onClick={async () => {
+              setSaving(true);
+              try {
+                await api(`/transfers/${detail.id}/approve`, { method: 'POST' });
+                toast.success('Solicitud aprobada. Quedó pendiente de despacho.');
+                setDetail(null);
+                void load();
+              } catch (e) { toast.error((e as Error).message); }
+              finally { setSaving(false); }
+            }}>Aprobar solicitud</Button>
+          ) : ['EN_TRANSITO', 'RECIBIDO_CON_DIF'].includes(detail?.status ?? '') && can('transfers.receive') ? (
             <>
-              {can('transfers.write') && (
+              {can('transfers.void') && (
                 <Button variant="secondary" onClick={() => { setReason(''); setVoidOpen(true); }}>Anular</Button>
               )}
               <Button variant="success" loading={saving} onClick={receive}>✅ Confirmar recepción</Button>
@@ -365,7 +401,7 @@ export default function Transfers() {
             <div className="mb-3 grid grid-cols-2 gap-2 text-sm">
               <div><span className="text-slate-400">Origen:</span> {detail.origin_name}</div>
               <div><span className="text-slate-400">Destino:</span> {detail.destination_name}</div>
-              <div><span className="text-slate-400">Envió:</span> {detail.created_by_name} · {fmtDateTime(detail.created_at)}</div>
+              <div><span className="text-slate-400">Solicitó:</span> {detail.created_by_name} · {fmtDateTime(detail.created_at)}</div>
               <div><span className="text-slate-400">Estado:</span> <Badge color={TRANSFER_STATUS[detail.status].color}>{TRANSFER_STATUS[detail.status].label}</Badge></div>
             </div>
             <table className="w-full text-sm">
@@ -374,7 +410,7 @@ export default function Transfers() {
                   <th className="py-1.5">Producto</th>
                   <th className="py-1.5 text-right">Enviado</th>
                   <th className="py-1.5 text-right">Recibido</th>
-                  {detail.status === 'EN_TRANSITO' && <th className="py-1.5 text-center">Recibe ahora</th>}
+                  {['EN_TRANSITO', 'RECIBIDO_CON_DIF'].includes(detail.status) && <th className="py-1.5 text-center">Pendiente por recibir</th>}
                 </tr>
               </thead>
               <tbody>
@@ -391,10 +427,10 @@ export default function Transfers() {
                       <td className={`py-1.5 text-right ${rec !== null && rec < sent ? 'font-bold text-amber-600' : ''}`}>
                         {rec === null ? '—' : fmtQty(rec)}
                       </td>
-                      {detail.status === 'EN_TRANSITO' && (
+                      {['EN_TRANSITO', 'RECIBIDO_CON_DIF'].includes(detail.status) && (
                         <td className="py-1.5 text-center">
                           <Input
-                            type="number" min="0" max={sent} step="0.001"
+                            type="number" min="0" max={Math.max(0, sent - Number(it.quantity_received ?? 0))} step="0.001"
                             value={receiveQty[it.id] ?? ''}
                             onChange={(e) => setReceiveQty((prev) => ({ ...prev, [it.id]: e.target.value }))}
                             className="w-24 text-center"
@@ -406,9 +442,9 @@ export default function Transfers() {
                 })}
               </tbody>
             </table>
-            {detail.status === 'EN_TRANSITO' && (
+            {['EN_TRANSITO', 'RECIBIDO_CON_DIF'].includes(detail.status) && (
               <p className="mt-2 text-xs text-slate-400">
-                Si recibís menos de lo enviado, la diferencia queda documentada y la transferencia pasa a "Con diferencias".
+                Ingresá cuánto recibís ahora. Si ya hubo una recepción parcial, el campo muestra solo lo que falta. La diferencia queda documentada.
               </p>
             )}
             {detail.notes && <p className="mt-3 text-sm text-slate-500"><strong>Obs.:</strong> {detail.notes}</p>}

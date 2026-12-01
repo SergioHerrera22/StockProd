@@ -4,7 +4,7 @@ import { query, pool, withTx } from '../../db/pool';
 import { writeAudit } from '../../services/audit.service';
 import { ApiError } from '../../lib/errors';
 import { asyncH } from '../../middleware/errorHandler';
-import { authRequired, requirePerm } from '../../middleware/auth';
+import { authRequired, requirePerm, requireAnyPerm } from '../../middleware/auth';
 import { pageParams, intParam, strParam, pathId } from '../../lib/pagination';
 import { createProduct, checkDuplicates, generateBarcode, updateProduct, updateProductBarcode, importProducts, ProductInput, scanDuplicates, bulkDeleteProducts } from './products.service';
 
@@ -283,7 +283,7 @@ router.post(
 
 router.get(
   '/barcode/new',
-  requirePerm('products.write'),
+  requireAnyPerm(['products.write', 'products.barcode.write']),
   asyncH(async (_req, res) => {
     const barcode = await generateBarcode();
     res.json({ barcode });
@@ -363,7 +363,7 @@ router.post(
 
 router.patch(
   '/:id/barcode',
-  requirePerm('products.write'),
+  requirePerm('products.barcode.write'),
   asyncH(async (req, res) => {
     const id = pathId(req.params.id);
     const input = z.object({ barcode: z.string().trim().max(60) }).parse(req.body);
@@ -415,7 +415,7 @@ const importSchema = z.object({
 
 router.post(
   '/import',
-  requirePerm('products.write'),
+  requirePerm('products.import'),
   asyncH(async (req, res) => {
     const { rows, updateExisting } = importSchema.parse(req.body);
     const result = await importProducts(req.user!, req.ip, rows as never, updateExisting);
