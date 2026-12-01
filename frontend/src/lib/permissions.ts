@@ -147,7 +147,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
   permissionGroup('deliveries', 'Entregas', 'Preparación, confirmación y aprobación de entregas.', '🚚', ['deliveries.read', 'deliveries.write', 'deliveries.confirm', 'deliveries.void', 'deliveries.approve']),
   permissionGroup('entries', 'Entradas', 'Ingresos de mercadería y sus aprobaciones.', '📥', ['entries.read', 'entries.write', 'entries.confirm', 'entries.void', 'entries.approve']),
   permissionGroup('merchandise_requests', 'Pedidos de mercadería', 'Pedidos entre sucursales y Depósito Central.', '📦', ['merchandise_requests.use', 'merchandise_requests.manage']),
-  permissionGroup('transfers', 'Transferencias', 'Movimientos entre sucursales y depósitos.', '🔁', ['transfers.read', 'transfers.write', 'transfers.dispatch', 'transfers.receive', 'transfers.verify', 'transfers.void', 'transfers.approve']),
+  permissionGroup('transfers', 'Transferencias', 'Solicitar, despachar y recibir movimientos entre ubicaciones.', '🔁', ['transfers.read', 'transfers.write', 'transfers.dispatch', 'transfers.receive', 'transfers.verify', 'transfers.void', 'transfers.approve']),
   permissionGroup('counts', 'Inventarios', 'Conteos físicos y aplicación de diferencias.', '📋', ['counts.read', 'counts.write', 'counts.apply', 'counts.void', 'counts.approve']),
   permissionGroup('operations', 'Operaciones', 'Movimientos y panel de control.', '📊', ['movements.read', 'dashboard.read', 'reports.read']),
   permissionGroup('locations', 'Ubicaciones', 'Consulta y administración de sucursales.', '📍', ['locations.read', 'locations.manage']),
