@@ -20,8 +20,8 @@ function buildFilters(q: string | undefined, categoryId: number | undefined, bra
     const patternIndex = params.length;
     if (rankSearch) params.push(q);
     const termIndex = params.length;
-    where.push(`(p.name ILIKE ${patternIndex} OR p.code ILIKE ${patternIndex} OR p.barcode ILIKE ${patternIndex} OR p.brand ILIKE ${patternIndex})`);
-    searchOrder = `CASE WHEN lower(p.code) = lower(${termIndex}) OR lower(coalesce(p.barcode,'')) = lower(${termIndex}) THEN 0 WHEN p.code ILIKE ${patternIndex} OR p.barcode ILIKE ${patternIndex} THEN 1 ELSE 2 END, p.name`;
+    where.push(`(p.name ILIKE $${patternIndex} OR p.code ILIKE $${patternIndex} OR p.barcode ILIKE $${patternIndex} OR p.brand ILIKE $${patternIndex})`);
+    searchOrder = `CASE WHEN lower(p.code) = lower($${termIndex}) OR lower(coalesce(p.barcode,'')) = lower($${termIndex}) THEN 0 WHEN p.code ILIKE $${patternIndex} OR p.barcode ILIKE $${patternIndex} THEN 1 ELSE 2 END, p.name`;
   }
   if (categoryId) { params.push(categoryId); where.push(`p.category_id = $${params.length}`); }
   if (brand) { params.push(`%${brand}%`); where.push(`p.brand ILIKE $${params.length}`); }
