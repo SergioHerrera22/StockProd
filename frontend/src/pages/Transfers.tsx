@@ -438,7 +438,7 @@ export default function Transfers() {
                 })}
               </tbody>
             </table>
-            {detail.status === 'EN_TRANSITO' && (
+            {['EN_TRANSITO', 'RECIBIDO_CON_DIF'].includes(detail.status) && (
               <p className="mt-2 text-xs text-slate-400">
                 Ingresá cuánto recibís ahora. Si ya hubo una recepción parcial, el campo muestra solo lo que falta. La diferencia queda documentada.
               </p>
