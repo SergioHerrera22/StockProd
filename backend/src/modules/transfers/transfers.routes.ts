@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { asyncH } from '../../middleware/errorHandler';
 import { idempotent } from '../../middleware/idempotency';
 import { authRequired, requirePerm } from '../../middleware/auth';
+import { ApiError } from '../../lib/errors';
 import { pageParams, intParam, strParam, pathId } from '../../lib/pagination';
 import { 
   createTransfer, 
@@ -38,6 +39,9 @@ router.get(
   asyncH(async (req, res) => {
     const { page, pageSize, offset } = pageParams(req, 20);
     const user = req.user!;
+    if (user.role !== 'ADMIN' && user.restrictToLocation && !user.locationId && !user.allowedLocationIds?.length) {
+      throw ApiError.forbidden('Tu usuario está restringido pero no tiene ubicaciones autorizadas. Avisá al administrador.');
+    }
     const allowedLocationIds = user.role === 'ADMIN'
       ? undefined
       : user.allowedLocationIds?.length
