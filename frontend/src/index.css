@@ -46,26 +46,47 @@ body {
   .scan-frame::after { animation: none; top: 50%; }
 }
 
-/* Impresión de comprobantes */
+/* Impresión de comprobantes: mantener el contenido en flujo normal
+   para que el navegador pueda fragmentarlo en varias páginas. */
 @media print {
+  @page { margin: 12mm; }
+  html, body, #root { height: auto !important; min-height: 0 !important; }
   body { @apply bg-white; }
   body * { visibility: hidden !important; }
   .print-area, .print-area * { visibility: visible !important; }
-  .print-area { position: absolute !important; left: 0 !important; top: 0 !important; width: 100% !important; max-width: none !important; max-height: none !important; overflow: visible !important; box-shadow: none !important; border: 0 !important; }
-  /* Los códigos de barras y el bloque de pendientes usan fondo/negro:
-     forzamos colores exactos para que sí salgan en el papel. */
+  .print-overlay {
+    position: static !important;
+    display: block !important;
+    inset: auto !important;
+    min-height: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    background: transparent !important;
+  }
+  .print-area {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+    height: auto !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    border: 0 !important;
+    background: white !important;
+    z-index: auto !important;
+  }
   .print-area, .print-area * {
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
   .no-print { display: none !important; }
-  .print-area {
-    position: fixed !important;
-    inset: 0 !important;
-    z-index: 9999 !important;
-    background: white !important;
-    padding: 24px !important;
-    overflow: visible !important;
+  .print-item {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
   }
-  @page { margin: 12mm; }
 }
