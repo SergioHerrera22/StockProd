@@ -24,7 +24,15 @@ router.get(
 
     const params: unknown[] = [];
     const having: string[] = [];
-    if (q) { params.push(`%${q}%`); having.push(`(p.name ILIKE $${params.length} OR p.code ILIKE $${params.length} OR p.barcode ILIKE $${params.length} OR p.brand ILIKE $${params.length})`); }
+    let searchOrder = 't.name';
+    if (q) {
+      params.push(`%${q}%`);
+      const patternIndex = params.length;
+      having.push(`(p.name ILIKE ${patternIndex} OR p.code ILIKE ${patternIndex} OR p.barcode ILIKE ${patternIndex} OR p.brand ILIKE ${patternIndex})`);
+      params.push(q);
+      const termIndex = params.length;
+      searchOrder = `CASE WHEN lower(t.code) = lower(${termIndex}) THEN 0 WHEN t.code ILIKE ${patternIndex} THEN 1 ELSE 2 END, t.name`;
+    }
 
     let stockFilter = '';
     if (filter === 'low') stockFilter = 'WHERE t.total_qty > 0 AND t.total_qty <= t.min_stock';
@@ -55,7 +63,7 @@ router.get(
             ${having.length ? `WHERE ${having.join(' AND ')}` : ''}
             GROUP BY p.id, c.name
          ) t ${stockFilter}
-         ORDER BY t.name
+         ORDER BY ${searchOrder}
          LIMIT ${limit}`,
         params
       ),
