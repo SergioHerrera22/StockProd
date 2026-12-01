@@ -78,11 +78,15 @@ router.put(
     const data = userSchema.partial().parse(req.body);
     if (data.password) throw ApiError.badRequest('Usa la opcion de restablecer contraseña');
 
-    const current = await query('SELECT id FROM users WHERE id = $1', [id]);
-    if (!current.rows[0]) throw ApiError.notFound('Usuario no encontrado');
+    const current = await query<{ id: number; default_location_id: number | null; restrict_to_location: boolean }>(
+      'SELECT id, default_location_id, restrict_to_location FROM users WHERE id = $1', [id]
+    );
+    const existing = current.rows[0];
+    if (!existing) throw ApiError.notFound('Usuario no encontrado');
 
-    const locParam = data.defaultLocationId === undefined ? null : data.defaultLocationId;
-    validateRestriction(data);
+    const nextDefaultLocationId = data.defaultLocationId === undefined ? existing.default_location_id : data.defaultLocationId;
+    const nextRestriction = data.restrictToLocation === undefined ? existing.restrict_to_location : data.restrictToLocation;
+    validateRestriction({ restrictToLocation: nextRestriction, defaultLocationId: nextDefaultLocationId });
 
     await withTx(async (c) => {
       await c.query(
@@ -100,7 +104,7 @@ router.put(
           data.username ?? null,
           data.fullName ?? null,
           data.role ?? null,
-          locParam,
+          nextDefaultLocationId,
           data.isActive ?? null,
           data.restrictToLocation ?? null,
           data.allowedLocationIds ?? null,
