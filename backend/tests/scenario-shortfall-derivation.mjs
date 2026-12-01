@@ -198,7 +198,8 @@ async function main() {
       items: [{ productId: pid, quantityDelivered: 7 }],
     },
   });
-  ok(pickup.status === 200, 'Retiro confirmado');
+  if (pickup.status !== 200) console.error('    -> retiro:', JSON.stringify(pickup.json));
+  ok(pickup.status === 200, `Retiro confirmado (HTTP ${pickup.status}; respuesta=${JSON.stringify(pickup.json)})`);
 
   stock = (await api('GET', `/products/${pid}`, { token: T })).json.stock;
   ok(stockAt(stock, suc1.id) === 3, 'SUC1 bajo a 3 (10 - 7 retiradas)');
