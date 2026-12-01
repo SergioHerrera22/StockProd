@@ -181,6 +181,10 @@ export default function Users() {
       toast.error('Elegí al menos una ubicación o activá el acceso a todas las ubicaciones.');
       return;
     }
+    if (!form.allLocations && form.role !== 'ADMIN' && form.defaultLocationId && !form.allowedLocationIds.includes(form.defaultLocationId)) {
+      toast.error('La ubicación habitual también debe estar marcada como autorizada.');
+      return;
+    }
     setSaving(true);
     const body = {
       username: form.username.trim(),
@@ -311,8 +315,8 @@ export default function Users() {
           </Field>
           <Field label="Rol" required hint="Define los permisos del usuario">
             <Select value={form.role} onChange={(e) => { const role = e.target.value as Role; setForm({ ...form, role, permissions: [...PERMISSIONS[role]] }); }}>
-              <option value="EMPLEADO">Empleado — entregas y consultas</option>
-              <option value="ENCARGADO">Encargado — stock, movimientos e inventarios</option>
+              <option value="EMPLEADO">Vendedor — entregas, stock, productos y transferencias</option>
+              <option value="ENCARGADO">Encargado — depósitos, entradas, pedidos, transferencias e inventarios</option>
               <option value="TRANSPORTE">Transporte — repartos y GPS</option>
               <option value="ADMIN">Administrador — acceso total</option>
             </Select>
