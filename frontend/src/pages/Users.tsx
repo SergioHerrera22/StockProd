@@ -19,11 +19,12 @@ interface FormState {
   password: string;
   isActive: boolean;
   restrictToLocation: boolean;
+  allLocations: boolean;
   allowedLocationIds: string[];
   permissions: Permission[];
 }
 
-const emptyForm: FormState = { username: '', fullName: '', role: 'EMPLEADO', defaultLocationId: '', password: '', isActive: true, restrictToLocation: false, allowedLocationIds: [], permissions: [...PERMISSIONS.EMPLEADO] };
+const emptyForm: FormState = { username: '', fullName: '', role: 'EMPLEADO', defaultLocationId: '', password: '', isActive: true, restrictToLocation: false, allLocations: false, allowedLocationIds: [], permissions: [...PERMISSIONS.EMPLEADO] };
 
 function prettyUA(ua: string | null): string {
   if (!ua) return '—';
@@ -162,7 +163,10 @@ export default function Users() {
       password: '',
       isActive: u.is_active,
       restrictToLocation: u.restrict_to_location,
-      allowedLocationIds: (u.allowed_location_ids ?? []).map(String),
+      allLocations: u.role_code === 'ADMIN' || (!(u.allowed_location_ids ?? []).length && !u.restrict_to_location),
+      allowedLocationIds: (u.allowed_location_ids ?? []).length
+        ? (u.allowed_location_ids ?? []).map(String)
+        : u.restrict_to_location && u.default_location_id ? [String(u.default_location_id)] : [],
       permissions: u.permissions ?? [...PERMISSIONS[u.role_code]],
     });
     setOpen(true);
@@ -173,8 +177,8 @@ export default function Users() {
       toast.error('Usuario y nombre son obligatorios');
       return;
     }
-    if (form.restrictToLocation && !form.defaultLocationId) {
-      toast.error('Para restringir por ubicación primero elegí la ubicación habitual');
+    if (form.role !== 'ADMIN' && !form.allLocations && form.allowedLocationIds.length === 0) {
+      toast.error('Elegí al menos una ubicación o activá el acceso a todas las ubicaciones.');
       return;
     }
     setSaving(true);
@@ -184,8 +188,8 @@ export default function Users() {
       role: form.role,
       defaultLocationId: form.defaultLocationId ? Number(form.defaultLocationId) : null,
       isActive: form.isActive,
-      restrictToLocation: form.restrictToLocation,
-      allowedLocationIds: form.allowedLocationIds.map(Number),
+      restrictToLocation: false,
+      allowedLocationIds: form.allLocations || form.role === 'ADMIN' ? [] : form.allowedLocationIds.map(Number),
       permissions: form.permissions,
     };
     try {
@@ -320,11 +324,21 @@ export default function Users() {
             </Select>
           </Field>
           <Field
-            label="Ubicaciones autorizadas"
+            label="Alcance por ubicación"
             className="sm:col-span-2"
-            hint="Seleccioná todos los depósitos y sucursales donde puede operar. La ubicación habitual solo precarga formularios; no concede acceso por sí sola."
+            hint="Definí dónde puede operar. La ubicación habitual solo precarga formularios; no concede acceso por sí sola."
           >
-            <div className="grid gap-2 rounded-lg border border-slate-200 p-3 sm:grid-cols-2">
+            <label className="mb-3 flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm">
+              <input
+                type="checkbox"
+                checked={form.allLocations || form.role === 'ADMIN'}
+                disabled={form.role === 'ADMIN'}
+                onChange={(e) => setForm({ ...form, allLocations: e.target.checked, allowedLocationIds: e.target.checked ? [] : form.allowedLocationIds })}
+                className="h-4 w-4"
+              />
+              **Permitir operar en todas las ubicaciones**
+            </label>
+            <div className={`grid gap-2 rounded-lg border border-slate-200 p-3 sm:grid-cols-2 ${form.allLocations || form.role === 'ADMIN' ? 'opacity-50' : ''}`}>
               {locations.map((location) => {
                 const checked = form.allowedLocationIds.includes(String(location.id));
                 return (
@@ -332,6 +346,7 @@ export default function Users() {
                     <input
                       type="checkbox"
                       checked={checked}
+                      disabled={form.allLocations || form.role === 'ADMIN'}
                       onChange={(e) => setForm((current) => ({
                         ...current,
                         allowedLocationIds: e.target.checked
@@ -346,14 +361,12 @@ export default function Users() {
               })}
             </div>
             <p className="mt-1 text-xs text-slate-500">
-              {form.allowedLocationIds.length
-                ? `Puede operar en ${form.allowedLocationIds.length} ubicación(es) seleccionada(s).`
-                : form.restrictToLocation
-                  ? 'Compatibilidad: limitado a la ubicación habitual.'
-                  : 'Sin lista específica: se aplica el alcance general del perfil.'}
+              {form.allLocations || form.role === 'ADMIN'
+                ? 'Acceso habilitado en todas las sucursales y depósitos.'
+                : `Puede operar únicamente en ${form.allowedLocationIds.length} ubicación(es) seleccionada(s).`}
             </p>
           </Field>
-          <div className="sm:col-span-2"><PermissionsEditor role={form.role} value={form.permissions} onChange={(permissions) => setForm({ ...form, permissions })} lockedPermissions={form.role === 'ADMIN' ? ['users.manage'] : []} /></div>
+          <div className="sm:col-span-2"><PermissionsEditor role={form.role} value={form.permissions} onChange={(permissions) => setForm({ ...form, permissions })} readOnly={form.role === 'ADMIN'} lockedPermissions={form.role === 'ADMIN' ? ['users.manage'] : []} /></div>
           {!form.id && (
             <Field label="Contraseña inicial" required className="sm:col-span-2">
               <Input type="text" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="Mínimo 6 caracteres" />
