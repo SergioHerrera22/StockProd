@@ -363,7 +363,7 @@ router.post(
 
 router.patch(
   '/:id/barcode',
-  requirePerm('products.write'),
+  requirePerm('products.barcode.write'),
   asyncH(async (req, res) => {
     const id = pathId(req.params.id);
     const input = z.object({ barcode: z.string().trim().max(60) }).parse(req.body);
