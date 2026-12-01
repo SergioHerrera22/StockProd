@@ -1,5 +1,5 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { ToastProvider } from './components/Toast';
 import { ConfirmProvider } from './components/ui';
 import { Layout } from './components/Layout';
@@ -33,8 +33,19 @@ import MiReparto from './pages/MiReparto';
 import DeliveryDelays from './pages/DeliveryDelays';
 import MerchandiseRequests from './pages/MerchandiseRequests';
 
+function AuthBootstrap({ children }: { children: ReactNode }) {
+  const refreshUser = useAuth((s) => s.refreshUser);
+  useEffect(() => { void refreshUser(); }, [refreshUser]);
+  return <>{children}</>;
+}
+
 function Protected({ children }: { children: ReactNode }) {
   const user = useAuth((s) => s.user);
+  const authReady = useAuth((s) => s.authReady);
+  const authError = useAuth((s) => s.authError);
+  const refreshUser = useAuth((s) => s.refreshUser);
+  if (!authReady) return <div className="p-8 text-center text-sm text-slate-500">Verificando sesión y permisos…</div>;
+  if (authError) return <div className="mx-auto max-w-lg rounded-xl bg-white p-8 text-center shadow-sm"><h2 className="font-semibold text-slate-700">No se pudieron verificar tus permisos</h2><p className="mt-2 text-sm text-slate-500">{authError}</p><button className="mt-4 rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white" onClick={() => void refreshUser()}>Reintentar</button></div>;
   if (!user) return <Navigate to="/login" replace />;
   return <>{children}</>;
 }
@@ -74,6 +85,7 @@ export default function App() {
     <ToastProvider>
       <ConfirmProvider>
         <BrowserRouter>
+          <AuthBootstrap>
           <Routes>
             <Route path="/login" element={<Login />} />
             <Route
@@ -114,6 +126,7 @@ export default function App() {
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
+          </AuthBootstrap>
         </BrowserRouter>
       </ConfirmProvider>
     </ToastProvider>
