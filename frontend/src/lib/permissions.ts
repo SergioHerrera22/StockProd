@@ -25,7 +25,7 @@ const ENCARGADO: Permission[] = [
   'stock.read', 'stock.adjust',
   'entries.read', 'entries.write', 'entries.confirm',
   'merchandise_requests.use', 'merchandise_requests.manage',
-  'transfers.read', 'transfers.write', 'transfers.dispatch', 'transfers.receive', 'transfers.approve',
+  'transfers.read', 'transfers.write', 'transfers.dispatch', 'transfers.receive', 'transfers.verify', 'transfers.approve',
   'counts.read', 'counts.write', 'counts.apply',
   'movements.read',
 ];
@@ -49,7 +49,7 @@ export const PERMISSIONS: Record<Role, Permission[]> = {
   ENCARGADO,
   EMPLEADO,
   // Espejo exacto del backend: chofer de transporte solo consulta/opera GPS.
-  TRANSPORTE: ['locations.read', 'tracking.read', 'tracking.gps'],
+  TRANSPORTE: ['locations.read', 'tracking.read', 'tracking.gps', 'deliveries.read', 'stock.read'],
 };
 
 /** Lista canónica que consume el editor de permisos. */
