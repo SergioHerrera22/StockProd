@@ -340,7 +340,7 @@ export default function Users() {
                 onChange={(e) => setForm({ ...form, allLocations: e.target.checked, allowedLocationIds: e.target.checked ? [] : form.allowedLocationIds })}
                 className="h-4 w-4"
               />
-              **Permitir operar en todas las ubicaciones**
+              Permitir operar en todas las ubicaciones
             </label>
             <div className={`grid gap-2 rounded-lg border border-slate-200 p-3 sm:grid-cols-2 ${form.allLocations || form.role === 'ADMIN' ? 'opacity-50' : ''}`}>
               {locations.map((location) => {
