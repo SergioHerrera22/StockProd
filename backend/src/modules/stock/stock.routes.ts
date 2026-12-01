@@ -40,7 +40,7 @@ router.get(
 
       // Los codigos numericos tambien deben coincidir aunque el catalogo
       // haya perdido uno o mas ceros iniciales.
-      if (/^\\d+$/.test(q)) {
+      if (/^\d+$/.test(q)) {
         searchTerms.push(
           `(p.code ~ '^[0-9]+$' AND COALESCE(NULLIF(ltrim(p.code, '0'), ''), '0') = COALESCE(NULLIF(ltrim($${termIndex}::text, '0'), ''), '0'))`,
           `(p.barcode ~ '^[0-9]+$' AND COALESCE(NULLIF(ltrim(p.barcode, '0'), ''), '0') = COALESCE(NULLIF(ltrim($${termIndex}::text, '0'), ''), '0'))`
