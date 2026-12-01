@@ -15,6 +15,8 @@ export interface AuthUser {
   locationId: number | null;
   /** Si está restringido, solo puede operar en su ubicación habitual. */
   restrictToLocation: boolean;
+  /** Ubicaciones explícitas permitidas; vacío conserva la regla legacy. */
+  allowedLocationIds: number[];
   /** Id de sesión activa (tabla sessions). */
   sessionId: string;
   permissions: Permission[] | null;
@@ -56,9 +58,9 @@ export function authRequired(req: Request, _res: Response, next: NextFunction) {
   // Se recarga el usuario en cada pedido: si lo desactivan o cambian su rol, aplica al instante.
   query<{
     id: number; username: string; full_name: string; role_code: Role;
-    default_location_id: number | null; restrict_to_location: boolean; is_active: boolean; permissions: Permission[] | null;
+    default_location_id: number | null; restrict_to_location: boolean; allowed_location_ids: number[]; is_active: boolean; permissions: Permission[] | null;
   }>(
-    `SELECT id, username, full_name, role_code, default_location_id, restrict_to_location, is_active, permissions
+    `SELECT id, username, full_name, role_code, default_location_id, restrict_to_location, allowed_location_ids, is_active, permissions
      FROM users WHERE id = $1`,
     [payload.sub]
   )
@@ -114,6 +116,7 @@ export function authRequired(req: Request, _res: Response, next: NextFunction) {
         role: u.role_code,
         locationId: u.default_location_id,
         restrictToLocation: u.restrict_to_location,
+        allowedLocationIds: (u.allowed_location_ids ?? []).map(Number),
         sessionId: payload.sid,
         permissions: u.permissions,
       };
