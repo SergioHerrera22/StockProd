@@ -95,7 +95,7 @@ router.put(
            restrict_to_location = COALESCE($6, restrict_to_location),
            allowed_location_ids = COALESCE($7::integer[], allowed_location_ids),
            permissions = CASE WHEN $8::boolean THEN $9::jsonb ELSE permissions END
-         WHERE id = $9`,
+         WHERE id = $10`,
         [
           data.username ?? null,
           data.fullName ?? null,
