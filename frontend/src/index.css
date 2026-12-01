@@ -49,6 +49,9 @@ body {
 /* Impresión de comprobantes */
 @media print {
   body { @apply bg-white; }
+  body * { visibility: hidden !important; }
+  .print-area, .print-area * { visibility: visible !important; }
+  .print-area { position: absolute !important; left: 0 !important; top: 0 !important; width: 100% !important; max-width: none !important; max-height: none !important; overflow: visible !important; box-shadow: none !important; border: 0 !important; }
   /* Los códigos de barras y el bloque de pendientes usan fondo/negro:
      forzamos colores exactos para que sí salgan en el papel. */
   .print-area, .print-area * {
