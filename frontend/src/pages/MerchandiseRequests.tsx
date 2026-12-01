@@ -10,6 +10,7 @@ type Req={id:number;number:string;status:string;notes:string|null;created_at:str
 type ProductOption={id:number;code:string;barcode:string|null;name:string;brand:string|null;unit:string};
 type Item={productId:number;code:string;name:string;quantity:number;unit:string};
 type Detail=Req & {origin_name:string;warehouse_observation:string|null;warehouse_observation_by_name:string|null;warehouse_observation_at:string|null;items:Array<{id:number;product_id:number;quantity_requested:string;quantity_missing:string;code:string;name:string;unit:string}>};
+function displayUnit(unit:string,quantity:string|number){const normalized=unit.trim().toLocaleUpperCase('es-AR');if(normalized==='UNIDAD'||normalized==='UNIDADES')return Number(quantity)===1?'unidad':'unidades';return unit;}
 const stateLabel:Record<string,string>={PENDIENTE:'Pendiente',VISTO:'Visto',EN_PREPARACION:'Preparado',ATENDIDO:'Atendido',RECHAZADO:'Rechazado'};
 export default function MerchandiseRequests(){
  const {user,can}=useAuth(); const toast=useToast();
@@ -123,9 +124,9 @@ export default function MerchandiseRequests(){
   <div className="space-y-2">{detail.items.map(i=><div key={i.id} className="rounded-lg border border-slate-200 p-3">
    <div className="font-semibold text-slate-800">{i.name}</div>
    <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-sm text-slate-500">
-    <span>Código: {i.code}</span><span>Unidad: {i.unit}</span>
-    <span className="font-semibold text-slate-800">Solicitado: {fmtQty(i.quantity_requested)} {i.unit}</span>
-    <span className="font-semibold text-amber-700">Faltante: {fmtQty(i.quantity_missing ?? '0')} {i.unit}</span>
+    <span>Código: {i.code}</span>
+    <span className="font-semibold text-slate-800">Solicitado: {fmtQty(i.quantity_requested)} {displayUnit(i.unit,i.quantity_requested)}</span>
+    <span className="font-semibold text-amber-700">Faltante: {fmtQty(i.quantity_missing ?? '0')} {displayUnit(i.unit,i.quantity_missing ?? '0')}</span>
    </div>
    {manager&&['PENDIENTE','VISTO','EN_PREPARACION'].includes(detail.status)&&<div className="mt-3 flex items-end gap-2">
     <Field label="Cantidad faltante"><Input type="number" min="0" max={i.quantity_requested} step="0.001" value={missingValues[i.id]??'0'} onChange={e=>setMissingValues(old=>({...old,[i.id]:e.target.value}))}/></Field>
