@@ -382,7 +382,7 @@ export default function Transfers() {
               } catch (e) { toast.error((e as Error).message); }
               finally { setSaving(false); }
             }}>Aprobar solicitud</Button>
-          ) : detail?.status === 'EN_TRANSITO' && can('transfers.receive') ? (
+          ) : ['EN_TRANSITO', 'RECIBIDO_CON_DIF'].includes(detail?.status ?? '') && can('transfers.receive') ? (
             <>
               {can('transfers.write') && (
                 <Button variant="secondary" onClick={() => { setReason(''); setVoidOpen(true); }}>Anular</Button>
@@ -406,7 +406,7 @@ export default function Transfers() {
                   <th className="py-1.5">Producto</th>
                   <th className="py-1.5 text-right">Enviado</th>
                   <th className="py-1.5 text-right">Recibido</th>
-                  {detail.status === 'EN_TRANSITO' && <th className="py-1.5 text-center">Pendiente por recibir</th>}
+                  {['EN_TRANSITO', 'RECIBIDO_CON_DIF'].includes(detail.status) && <th className="py-1.5 text-center">Pendiente por recibir</th>}
                 </tr>
               </thead>
               <tbody>
@@ -423,7 +423,7 @@ export default function Transfers() {
                       <td className={`py-1.5 text-right ${rec !== null && rec < sent ? 'font-bold text-amber-600' : ''}`}>
                         {rec === null ? '—' : fmtQty(rec)}
                       </td>
-                      {detail.status === 'EN_TRANSITO' && (
+                      {['EN_TRANSITO', 'RECIBIDO_CON_DIF'].includes(detail.status) && (
                         <td className="py-1.5 text-center">
                           <Input
                             type="number" min="0" max={Math.max(0, sent - Number(it.quantity_received ?? 0))} step="0.001"
