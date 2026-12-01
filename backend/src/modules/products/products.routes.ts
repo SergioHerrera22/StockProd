@@ -283,7 +283,7 @@ router.post(
 
 router.get(
   '/barcode/new',
-  requirePerm('products.write'),
+  requirePerm('products.barcode.write'),
   asyncH(async (_req, res) => {
     const barcode = await generateBarcode();
     res.json({ barcode });
