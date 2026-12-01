@@ -175,7 +175,7 @@ export default function DeliveryNew() {
     const unresolved: string[] = [];
     const ambiguous: string[] = [];
     let imported = 0;
-    const normalizeCode = (value: string) => value.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLocaleLowerCase('es').replace(/[^a-z0-9]/g, '');
+    const normalizeCode = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('es').replace(/[^a-z0-9]/g, '');
     for (const row of rows) {
       try {
         const codeResult = await api<{ products: StockRow[] }>(`/stock${qs({ q: row.code, locationId, limit: 30 })}`);
