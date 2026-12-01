@@ -23,6 +23,7 @@ export type Permission =
 const ENCARGADO: Permission[] = [
   'products.read',
   'stock.read', 'stock.adjust',
+  'deliveries.read', 'deliveries.confirm',
   'entries.read', 'entries.write', 'entries.confirm',
   'merchandise_requests.use', 'merchandise_requests.manage',
   'transfers.read', 'transfers.write', 'transfers.dispatch', 'transfers.receive', 'transfers.verify', 'transfers.approve',
