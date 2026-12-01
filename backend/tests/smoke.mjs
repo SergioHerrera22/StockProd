@@ -118,6 +118,13 @@ async function main() {
   const dup = await api('POST', '/products', { token: T, body: prodBody });
   ok(dup.status === 409, 'Rechaza código duplicado (409)');
 
+  const stockBarcodeSearch = await api('GET', `/stock?q=${encodeURIComponent(prodBody.barcode)}&locationId=${suc1.id}&limit=30`, { token: T });
+  const barcodeStockProduct = stockBarcodeSearch.json?.products?.find((p) => p.id === pid);
+  ok(
+    stockBarcodeSearch.status === 200 && barcodeStockProduct?.barcode === prodBody.barcode,
+    'Stock devuelve el código de barras para la búsqueda de entregas'
+  );
+
   const prodDetail = await api('GET', `/products/${pid}`, { token: T });
   const productStock = prodDetail.json?.stock;
   const productDetailOk = prodDetail.status === 200 && Array.isArray(productStock);
