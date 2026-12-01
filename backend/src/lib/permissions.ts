@@ -58,7 +58,7 @@ const ENCARGADO: Permission[] = [
   'stock.read', 'stock.adjust',
   'entries.read', 'entries.write', 'entries.confirm',
   'merchandise_requests.use', 'merchandise_requests.manage',
-  'transfers.read', 'transfers.write', 'transfers.dispatch', 'transfers.receive',
+  'transfers.read', 'transfers.write', 'transfers.dispatch', 'transfers.receive', 'transfers.approve',
   'counts.read', 'counts.write', 'counts.apply',
   'movements.read',
 ];
