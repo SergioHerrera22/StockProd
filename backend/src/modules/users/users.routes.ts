@@ -29,6 +29,21 @@ function validateRestriction(data: { restrictToLocation?: boolean; defaultLocati
   }
 }
 
+function validateLocationScope(data: { defaultLocationId?: number | null; allowedLocationIds?: number[] }) {
+  if (data.allowedLocationIds?.length && data.defaultLocationId && !data.allowedLocationIds.includes(data.defaultLocationId)) {
+    throw ApiError.badRequest('La ubicación habitual debe estar incluida entre las ubicaciones autorizadas.');
+  }
+}
+
+async function validateAllowedLocations(c: { query: (sql: string, params?: unknown[]) => Promise<{ rows: unknown[] }> }, ids?: number[]) {
+  if (!ids?.length) return;
+  const unique = [...new Set(ids)];
+  const result = await c.query('SELECT id FROM locations WHERE id = ANY($1::int[]) AND is_active = true', [unique]);
+  if (result.rows.length !== unique.length) {
+    throw ApiError.badRequest('Una o más ubicaciones autorizadas no existen o están inactivas.');
+  }
+}
+
 router.get(
   '/',
   requirePerm('users.manage'),
@@ -54,6 +69,8 @@ router.post(
 
     const created = await withTx(async (c) => {
       validateRestriction(data);
+      validateLocationScope(data);
+      await validateAllowedLocations(c, data.allowedLocationIds);
       const r = await c.query<{ id: number }>(
         `INSERT INTO users (username, password_hash, full_name, role_code, default_location_id, restrict_to_location, allowed_location_ids, permissions)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
@@ -87,8 +104,10 @@ router.put(
     const nextDefaultLocationId = data.defaultLocationId === undefined ? existing.default_location_id : data.defaultLocationId;
     const nextRestriction = data.restrictToLocation === undefined ? existing.restrict_to_location : data.restrictToLocation;
     validateRestriction({ restrictToLocation: nextRestriction, defaultLocationId: nextDefaultLocationId });
+    validateLocationScope({ defaultLocationId: nextDefaultLocationId, allowedLocationIds: data.allowedLocationIds });
 
     await withTx(async (c) => {
+      await validateAllowedLocations(c, data.allowedLocationIds);
       await c.query(
         `UPDATE users SET
            username = COALESCE($1, username),
