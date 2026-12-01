@@ -179,6 +179,6 @@ export function hasPermissionWithFallback(role: Role | undefined | null, permiss
 export const ROLE_LABEL: Record<Role, string> = {
   ADMIN: 'Administrador',
   ENCARGADO: 'Encargado',
-  EMPLEADO: 'Empleado',
+  EMPLEADO: 'Vendedor',
   TRANSPORTE: 'Transporte',
 };
