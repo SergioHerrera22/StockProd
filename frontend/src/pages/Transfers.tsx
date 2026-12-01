@@ -345,7 +345,7 @@ export default function Transfers() {
           <Textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
         </Field>
         <p className="mt-2 text-xs text-slate-400">
-          Al enviar se descuenta del origen. El destino recién suma el stock cuando confirma la recepción.
+          La solicitud no modifica el stock. El depósito de origen lo descuenta al confirmar el despacho; el destino lo suma al confirmar la recepción.
         </p>
       </Modal>
 
@@ -384,7 +384,7 @@ export default function Transfers() {
             }}>Aprobar solicitud</Button>
           ) : ['EN_TRANSITO', 'RECIBIDO_CON_DIF'].includes(detail?.status ?? '') && can('transfers.receive') ? (
             <>
-              {can('transfers.write') && (
+              {can('transfers.void') && (
                 <Button variant="secondary" onClick={() => { setReason(''); setVoidOpen(true); }}>Anular</Button>
               )}
               <Button variant="success" loading={saving} onClick={receive}>✅ Confirmar recepción</Button>
@@ -397,7 +397,7 @@ export default function Transfers() {
             <div className="mb-3 grid grid-cols-2 gap-2 text-sm">
               <div><span className="text-slate-400">Origen:</span> {detail.origin_name}</div>
               <div><span className="text-slate-400">Destino:</span> {detail.destination_name}</div>
-              <div><span className="text-slate-400">Envió:</span> {detail.created_by_name} · {fmtDateTime(detail.created_at)}</div>
+              <div><span className="text-slate-400">Solicitó:</span> {detail.created_by_name} · {fmtDateTime(detail.created_at)}</div>
               <div><span className="text-slate-400">Estado:</span> <Badge color={TRANSFER_STATUS[detail.status].color}>{TRANSFER_STATUS[detail.status].label}</Badge></div>
             </div>
             <table className="w-full text-sm">
