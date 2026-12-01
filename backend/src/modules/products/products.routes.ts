@@ -11,14 +11,14 @@ import { createProduct, checkDuplicates, generateBarcode, updateProduct, updateP
 const router = Router();
 router.use(authRequired, requirePerm('products.read'));
 
-function buildFilters(q: string | undefined, categoryId: number | undefined, brand: string | undefined, active: string | undefined) {
+function buildFilters(q: string | undefined, categoryId: number | undefined, brand: string | undefined, active: string | undefined, rankSearch = false) {
   const where: string[] = [];
   const params: unknown[] = [];
   let searchOrder = 'p.name';
   if (q) {
     params.push(`%${q}%`);
     const patternIndex = params.length;
-    params.push(q);
+    if (rankSearch) params.push(q);
     const termIndex = params.length;
     where.push(`(p.name ILIKE ${patternIndex} OR p.code ILIKE ${patternIndex} OR p.barcode ILIKE ${patternIndex} OR p.brand ILIKE ${patternIndex})`);
     searchOrder = `CASE WHEN lower(p.code) = lower(${termIndex}) OR lower(coalesce(p.barcode,'')) = lower(${termIndex}) THEN 0 WHEN p.code ILIKE ${patternIndex} OR p.barcode ILIKE ${patternIndex} THEN 1 ELSE 2 END, p.name`;
@@ -38,7 +38,7 @@ router.get(
     const categoryId = intParam(req.query.categoryId);
     const brand = strParam(req.query.brand);
     const active = strParam(req.query.active);
-    const { where, params, searchOrder } = buildFilters(q, categoryId, brand, active);
+    const { where, params, searchOrder } = buildFilters(q, categoryId, brand, active, true);
 
     // Un SOLO round-trip (la BD esta en Supabase, cada query es un viaje de red):
     // COUNT(*) OVER() viene en cada fila, sin la query de COUNT separada.
