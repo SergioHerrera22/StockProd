@@ -569,7 +569,9 @@ export default function DeliveryNew() {
         open={pickerOpen}
         onClose={() => setPickerOpen(false)}
         locationId={Number(locationId)}
-        onPick={addProduct}
+        multiple
+        onPick={() => {}}
+        onPickMany={(products: StockRow[]) => products.forEach((product) => addProduct(product))}
       />
     </div>
   );
