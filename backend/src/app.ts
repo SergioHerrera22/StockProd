@@ -99,12 +99,23 @@ export function createApp() {
 
   // En produccion sirve el frontend compilado
   // Desarrollo: ../../frontend/dist | Hostinger (root): ./public
-  const candidates = [
-    path.resolve(__dirname, '../../frontend/dist'),  // dev local
-    path.resolve(__dirname, '../../../public'),      // Hostinger (dist/index.js -> root/public)
-    path.resolve(process.cwd(), 'public'),           // Hostinger (cwd = root)
-  ];
-  const distDir = candidates.find((d) => fs.existsSync(d));
+  const candidates = config.isProd
+    ? [
+        path.resolve(process.cwd(), 'public'),       // Hostinger: frontend publicado por deploy.yml
+        path.resolve(__dirname, '../../../public'),  // Hostinger: alternativa según cwd
+        path.resolve(__dirname, '../../frontend/dist'), // Fallback
+      ]
+    : [
+        path.resolve(__dirname, '../../frontend/dist'), // Desarrollo local
+      ];
+
+  // Validar que el directorio contenga el documento y los assets compilados.
+  const distDir = candidates.find(
+    (d) =>
+      fs.existsSync(path.join(d, 'index.html')) &&
+      fs.existsSync(path.join(d, 'assets'))
+  );
+  console.info('[frontend] Directorio seleccionado:', distDir ?? 'NO ENCONTRADO');
   if (config.isProd && distDir) {
     // Assets de Vite con hash inmutable y el index.html siempre fresco
     // (Cache-Control equivocado tendria a todos con la version vieja).
