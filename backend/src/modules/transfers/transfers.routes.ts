@@ -12,6 +12,7 @@ import {
   listTransfers,
   approveTransfer,
   rejectTransfer,
+  dispatchTransfer,
   verifyTransferReceipt
 } from './transfers.service';
 
@@ -78,6 +79,15 @@ router.post(
     const result = await rejectTransfer(req.user!, req.ip, pathId(req.params.id), reason);
     res.json(result);
   })
+);
+
+router.post(
+  '/:id/dispatch',
+  requirePerm('transfers.dispatch'),
+  idempotent(asyncH(async (req, res) => {
+    const result = await dispatchTransfer(req.user!, req.ip, pathId(req.params.id));
+    res.json(result);
+  }))
 );
 
 router.post(
