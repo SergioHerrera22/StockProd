@@ -118,6 +118,31 @@ async function main() {
   const dup = await api('POST', '/products', { token: T, body: prodBody });
   ok(dup.status === 409, 'Rechaza código duplicado (409)');
 
+  const stockBarcodeSearch = await api('GET', `/stock?q=${encodeURIComponent(prodBody.barcode)}&locationId=${suc1.id}&limit=30`, { token: T });
+  const barcodeStockProduct = stockBarcodeSearch.json?.products?.find((p) => p.id === pid);
+  ok(
+    stockBarcodeSearch.status === 200 && barcodeStockProduct?.barcode === prodBody.barcode,
+    'Stock devuelve el código de barras para la búsqueda de entregas'
+  );
+  const numericCode = String(stamp).slice(-7);
+  const leadingZeroProduct = await api('POST', '/products', {
+    token: T,
+    body: {
+      code: numericCode,
+      barcode: `78${stamp}`.slice(0, 13),
+      name: `Producto código con cero inicial Smoke ${stamp}`,
+      unit: 'UNIDAD',
+      minStock: 0,
+    },
+  });
+  const leadingZeroSearch = await api('GET', `/stock?q=0${numericCode}&locationId=${suc1.id}&limit=30`, { token: T });
+  ok(
+    leadingZeroProduct.status === 201 &&
+      leadingZeroSearch.status === 200 &&
+      leadingZeroSearch.json?.products?.some((p) => p.id === leadingZeroProduct.json?.id),
+    'Stock encuentra código numérico aunque falte el cero inicial'
+  );
+
   const prodDetail = await api('GET', `/products/${pid}`, { token: T });
   const productStock = prodDetail.json?.stock;
   const productDetailOk = prodDetail.status === 200 && Array.isArray(productStock);

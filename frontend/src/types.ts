@@ -55,6 +55,7 @@ export interface ProductStockRow {
 export interface StockRow {
   id: number;
   code: string;
+  barcode?: string | null;
   name: string;
   brand: string | null;
   unit: string;

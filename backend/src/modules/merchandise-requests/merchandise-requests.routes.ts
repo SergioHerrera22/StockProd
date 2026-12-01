@@ -14,7 +14,7 @@ router.get('/products',requireAnyPerm(['merchandise_requests.use', 'merchandise_
  const pattern='%' + term.replace(/[\\%_]/g, '\\\\$&') + '%';
  const result=await query(`SELECT id,code,barcode,name,brand,unit FROM products
   WHERE is_active=true AND (code ILIKE $1 OR barcode ILIKE $1 OR name ILIKE $1 OR brand ILIKE $1)
-  ORDER BY CASE WHEN code=$2 OR barcode=$2 THEN 0 WHEN code ILIKE $1 OR barcode ILIKE $1 THEN 1 ELSE 2 END,name
+  ORDER BY CASE WHEN lower(code)=lower($2) OR lower(coalesce(barcode,''))=lower($2) THEN 0 WHEN code ILIKE $1 OR barcode ILIKE $1 THEN 1 WHEN name ILIKE $1 THEN 2 ELSE 3 END,name
   LIMIT 25`,[pattern,term]);
  res.json({products:result.rows});
 }));

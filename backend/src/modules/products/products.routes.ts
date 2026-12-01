@@ -11,19 +11,23 @@ import { createProduct, checkDuplicates, generateBarcode, updateProduct, updateP
 const router = Router();
 router.use(authRequired, requirePerm('products.read'));
 
-function buildFilters(q: string | undefined, categoryId: number | undefined, brand: string | undefined, active: string | undefined) {
+function buildFilters(q: string | undefined, categoryId: number | undefined, brand: string | undefined, active: string | undefined, rankSearch = false) {
   const where: string[] = [];
   const params: unknown[] = [];
+  let searchOrder = 'p.name';
   if (q) {
     params.push(`%${q}%`);
-    const n = params.length;
-    where.push(`(p.name ILIKE $${n} OR p.code ILIKE $${n} OR p.barcode ILIKE $${n} OR p.brand ILIKE $${n})`);
+    const patternIndex = params.length;
+    if (rankSearch) params.push(q);
+    const termIndex = params.length;
+    where.push(`(p.name ILIKE $${patternIndex} OR p.code ILIKE $${patternIndex} OR p.barcode ILIKE $${patternIndex} OR p.brand ILIKE $${patternIndex})`);
+    searchOrder = `CASE WHEN lower(p.code) = lower($${termIndex}) OR lower(coalesce(p.barcode,'')) = lower($${termIndex}) THEN 0 WHEN p.code ILIKE $${patternIndex} OR p.barcode ILIKE $${patternIndex} THEN 1 ELSE 2 END, p.name`;
   }
   if (categoryId) { params.push(categoryId); where.push(`p.category_id = $${params.length}`); }
   if (brand) { params.push(`%${brand}%`); where.push(`p.brand ILIKE $${params.length}`); }
   if (active === 'true') where.push('p.is_active');
   if (active === 'false') where.push('NOT p.is_active');
-  return { where: where.length ? `WHERE ${where.join(' AND ')}` : '', params };
+  return { where: where.length ? `WHERE ${where.join(' AND ')}` : '', params, searchOrder };
 }
 
 router.get(
@@ -34,7 +38,7 @@ router.get(
     const categoryId = intParam(req.query.categoryId);
     const brand = strParam(req.query.brand);
     const active = strParam(req.query.active);
-    const { where, params } = buildFilters(q, categoryId, brand, active);
+    const { where, params, searchOrder } = buildFilters(q, categoryId, brand, active, true);
 
     // Un SOLO round-trip (la BD esta en Supabase, cada query es un viaje de red):
     // COUNT(*) OVER() viene en cada fila, sin la query de COUNT separada.
@@ -47,7 +51,7 @@ router.get(
                 COUNT(*) OVER() AS total
          FROM products p LEFT JOIN categories c ON c.id = p.category_id
          ${where}
-         ORDER BY p.name LIMIT ${pageSize} OFFSET ${offset}`,
+         ORDER BY ${searchOrder} LIMIT ${pageSize} OFFSET ${offset}`,
         params
       );
       const total = rows.rows.length > 0 && rows.rows[0].total != null ? Number(rows.rows[0].total) : 0;

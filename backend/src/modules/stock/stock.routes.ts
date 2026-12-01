@@ -24,7 +24,38 @@ router.get(
 
     const params: unknown[] = [];
     const having: string[] = [];
-    if (q) { params.push(`%${q}%`); having.push(`(p.name ILIKE $${params.length} OR p.code ILIKE $${params.length} OR p.barcode ILIKE $${params.length} OR p.brand ILIKE $${params.length})`); }
+    let searchOrder = 't.name';
+
+    if (q) {
+      params.push(`%${q}%`);
+      const patternIndex = params.length;
+      params.push(q);
+      const termIndex = params.length;
+      const searchTerms = [
+        `p.name ILIKE $${patternIndex}`,
+        `p.code ILIKE $${patternIndex}`,
+        `p.barcode ILIKE $${patternIndex}`,
+        `p.brand ILIKE $${patternIndex}`,
+      ];
+
+      // Los codigos numericos tambien deben coincidir aunque el catalogo
+      // haya perdido uno o mas ceros iniciales.
+      if (/^\d+$/.test(q)) {
+        searchTerms.push(
+          `(p.code ~ '^[0-9]+$' AND COALESCE(NULLIF(ltrim(p.code, '0'), ''), '0') = COALESCE(NULLIF(ltrim($${termIndex}::text, '0'), ''), '0'))`,
+          `(p.barcode ~ '^[0-9]+$' AND COALESCE(NULLIF(ltrim(p.barcode, '0'), ''), '0') = COALESCE(NULLIF(ltrim($${termIndex}::text, '0'), ''), '0'))`
+        );
+      }
+
+      having.push(`(${searchTerms.join(' OR ')})`);
+      searchOrder = `CASE
+        WHEN lower(t.code) = lower($${termIndex})
+          OR lower(coalesce(t.barcode, '')) = lower($${termIndex}) THEN 0
+        WHEN t.code ILIKE $${patternIndex}
+          OR t.barcode ILIKE $${patternIndex} THEN 1
+        ELSE 2
+      END, t.name`;
+    }
 
     let stockFilter = '';
     if (filter === 'low') stockFilter = 'WHERE t.total_qty > 0 AND t.total_qty <= t.min_stock';
@@ -40,7 +71,7 @@ router.get(
         `SELECT t.*,
                 (t.total_qty - t.total_reserved) AS available
          FROM (
-            SELECT p.id, p.code, p.name, p.brand, p.unit, p.min_stock, p.cost,
+            SELECT p.id, p.code, p.barcode, p.name, p.brand, p.unit, p.min_stock, p.cost,
                    c.name AS category_name,
                    COALESCE(SUM(sb.quantity) FILTER (WHERE true ${locFilter}), 0) AS total_qty,
                    COALESCE(SUM(sb.reserved_quantity) FILTER (WHERE true ${locFilter}), 0) AS total_reserved,
@@ -55,7 +86,7 @@ router.get(
             ${having.length ? `WHERE ${having.join(' AND ')}` : ''}
             GROUP BY p.id, c.name
          ) t ${stockFilter}
-         ORDER BY t.name
+         ORDER BY ${searchOrder}
          LIMIT ${limit}`,
         params
       ),
