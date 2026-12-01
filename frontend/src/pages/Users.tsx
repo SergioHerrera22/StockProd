@@ -19,10 +19,11 @@ interface FormState {
   password: string;
   isActive: boolean;
   restrictToLocation: boolean;
+  allowedLocationIds: string[];
   permissions: Permission[];
 }
 
-const emptyForm: FormState = { username: '', fullName: '', role: 'EMPLEADO', defaultLocationId: '', password: '', isActive: true, restrictToLocation: false, permissions: [...PERMISSIONS.EMPLEADO] };
+const emptyForm: FormState = { username: '', fullName: '', role: 'EMPLEADO', defaultLocationId: '', password: '', isActive: true, restrictToLocation: false, allowedLocationIds: [], permissions: [...PERMISSIONS.EMPLEADO] };
 
 function prettyUA(ua: string | null): string {
   if (!ua) return '—';
@@ -161,6 +162,7 @@ export default function Users() {
       password: '',
       isActive: u.is_active,
       restrictToLocation: u.restrict_to_location,
+      allowedLocationIds: (u.allowed_location_ids ?? []).map(String),
       permissions: u.permissions ?? [...PERMISSIONS[u.role_code]],
     });
     setOpen(true);
@@ -183,6 +185,7 @@ export default function Users() {
       defaultLocationId: form.defaultLocationId ? Number(form.defaultLocationId) : null,
       isActive: form.isActive,
       restrictToLocation: form.restrictToLocation,
+      allowedLocationIds: form.allowedLocationIds.map(Number),
       permissions: form.permissions,
     };
     try {
@@ -317,21 +320,38 @@ export default function Users() {
             </Select>
           </Field>
           <Field
-            label="Restringir a su ubicación"
+            label="Ubicaciones autorizadas"
             className="sm:col-span-2"
-            hint="Si está activo, el usuario solo puede registrar entregas, entradas, transferencias e inventarios en su ubicación habitual. La consulta de stock sigue siendo de todas."
+            hint="Seleccioná todos los depósitos y sucursales donde puede operar. La ubicación habitual solo precarga formularios; no concede acceso por sí sola."
           >
-            <label className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm">
-              <input
-                type="checkbox"
-                checked={form.restrictToLocation}
-                onChange={(e) => setForm({ ...form, restrictToLocation: e.target.checked })}
-                className="h-4 w-4"
-              />
-              {form.restrictToLocation
-                ? `Restringido: solo puede operar en ${locations.find((l) => String(l.id) === form.defaultLocationId)?.name ?? '—'}`
-                : 'Sin restricción de ubicación'}
-            </label>
+            <div className="grid gap-2 rounded-lg border border-slate-200 p-3 sm:grid-cols-2">
+              {locations.map((location) => {
+                const checked = form.allowedLocationIds.includes(String(location.id));
+                return (
+                  <label key={location.id} className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) => setForm((current) => ({
+                        ...current,
+                        allowedLocationIds: e.target.checked
+                          ? [...current.allowedLocationIds, String(location.id)]
+                          : current.allowedLocationIds.filter((id) => id !== String(location.id)),
+                      }))}
+                      className="h-4 w-4"
+                    />
+                    {location.name}
+                  </label>
+                );
+              })}
+            </div>
+            <p className="mt-1 text-xs text-slate-500">
+              {form.allowedLocationIds.length
+                ? `Puede operar en ${form.allowedLocationIds.length} ubicación(es) seleccionada(s).`
+                : form.restrictToLocation
+                  ? 'Compatibilidad: limitado a la ubicación habitual.'
+                  : 'Sin lista específica: se aplica el alcance general del perfil.'}
+            </p>
           </Field>
           <div className="sm:col-span-2"><PermissionsEditor role={form.role} value={form.permissions} onChange={(permissions) => setForm({ ...form, permissions })} lockedPermissions={form.role === 'ADMIN' ? ['users.manage'] : []} /></div>
           {!form.id && (
