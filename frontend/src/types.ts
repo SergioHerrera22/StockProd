@@ -151,7 +151,7 @@ export interface EntryItem {
 export interface Transfer {
   id: number;
   number: string;
-  status: 'BORRADOR' | 'EN_TRANSITO' | 'RECIBIDO' | 'RECIBIDO_CON_DIF' | 'ANULADO';
+  status: 'BORRADOR' | 'PENDIENTE_DESPACHO' | 'EN_TRANSITO' | 'RECIBIDO' | 'RECIBIDO_CON_DIF' | 'ANULADO';
   origin_location_id: number;
   destination_location_id: number;
   origin_name?: string;
