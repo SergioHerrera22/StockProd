@@ -154,12 +154,24 @@ async function main() {
       imp.json.errors.length === 1,
     `Importación: creados=${imp.json.created}, ignoradas=${imp.json.skipped}, duplicados=${imp.json.duplicatesInFile}, errores=${imp.json.errors.length}`
   );
-  const impCheck = (await api('GET', `/products?q=${impCode}`, { token: T })).json;
-  const impProd = impCheck.products?.[0];
-  ok(impProd && impProd.code === impCode, 'Código normalizado (sin espacios de relleno)');
-  ok(impProd && impProd.name === 'Pintura Importada Test', 'Nombre normalizado (sin espacios dobles)');
-  const imp2 = (await api('GET', `/products?q=COD3-${stamp}`, { token: T })).json;
-  ok(imp2.products?.[0]?.name === `COD3-${stamp}`, 'Fila sin nombre usa el código como nombre');
+  const impCheckResponse = await api('GET', `/products?q=${encodeURIComponent(impCode)}`, { token: T });
+  const impCheck = impCheckResponse.json ?? {};
+  const impProd = impCheck.products?.find((p) => p.code === impCode) ?? impCheck.products?.[0];
+  ok(
+    impCheckResponse.status === 200 && impProd?.code === impCode,
+    `Código normalizado (HTTP ${impCheckResponse.status}; producto=${JSON.stringify(impProd ?? null)})`
+  );
+  ok(
+    impProd?.name === 'Pintura Importada Test',
+    `Nombre normalizado (esperado="Pintura Importada Test"; recibido=${JSON.stringify(impProd?.name ?? null)})`
+  );
+  const imp2Response = await api('GET', `/products?q=${encodeURIComponent(`COD3-${stamp}`)}`, { token: T });
+  const imp2 = imp2Response.json ?? {};
+  const fallbackProduct = imp2.products?.find((p) => p.code === `COD3-${stamp}`) ?? imp2.products?.[0];
+  ok(
+    imp2Response.status === 200 && fallbackProduct?.name === `COD3-${stamp}`,
+    `Fila sin nombre usa el código como nombre (HTTP ${imp2Response.status}; producto=${JSON.stringify(fallbackProduct ?? null)})`
+  );
 
   // ---------- Entrada ----------
   console.log('[4] Entrada de mercadería');
