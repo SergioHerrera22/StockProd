@@ -6,6 +6,7 @@ export type Role = 'ADMIN' | 'ENCARGADO' | 'EMPLEADO' | 'TRANSPORTE';
 export type Permission =
   | 'products.read'
   | 'products.write'
+  | 'products.import'
   | 'products.barcode.write'
   | 'suppliers.manage'
   | 'categories.write'
