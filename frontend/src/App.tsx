@@ -27,7 +27,6 @@ import Repartos from './pages/Repartos';
 import RepartoNew from './pages/RepartoNew';
 import RepartoDetail from './pages/RepartoDetail';
 import Approvals from './pages/Approvals';
-import LocationPermissions from './pages/LocationPermissions';
 import Reconciliation from './pages/Reconciliation';
 import SettingsConfirmations from './pages/SettingsConfirmations';
 import MiReparto from './pages/MiReparto';
@@ -107,7 +106,6 @@ export default function App() {
               <Route path="mi-reparto" element={<RequirePerm perm="tracking.gps"><MiReparto /></RequirePerm>} />
               <Route path="entregas-atrasos" element={<RequirePerm perm="tracking.read"><DeliveryDelays /></RequirePerm>} />
               <Route path="aprobaciones" element={<RequirePerm perm="approvals.read"><Approvals /></RequirePerm>} />
-              <Route path="permisos-ubicacion" element={<RequirePerm perm="users.manage"><LocationPermissions /></RequirePerm>} />
               <Route path="reconciliacion" element={<RequirePerm perm="audit.read"><Reconciliation /></RequirePerm>} />
               <Route path="config/confirmaciones" element={<RequirePerm perm="settings.write"><SettingsConfirmations /></RequirePerm>} />
               <Route path="usuarios" element={<RequirePerm perm="users.manage"><Users /></RequirePerm>} />
