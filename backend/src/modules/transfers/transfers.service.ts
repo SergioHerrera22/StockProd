@@ -48,8 +48,8 @@ async function validateTransferItems(c: PoolClient, items: TransferDraftInput['i
 }
 
 /**
- * Crea la transferencia: RESERVA stock en origen y CONSUME (descuenta) atómicamente.
- * La mercaderia queda EN_TRANSITO: no suma al destino hasta recibir.
+ * Crea una solicitud de transferencia sin modificar stock. El depósito de origen
+ * descuenta existencias únicamente cuando registra el despacho físico.
  * Ahora con: evaluación de reglas, solicitud de aprobación si corresponde, segregación de funciones.
  */
 export async function createTransferInTransaction(c: PoolClient, user: AuthUser, ip: string | undefined, input: TransferDraftInput) {
@@ -132,7 +132,7 @@ export async function createTransfer(user: AuthUser, ip: string | undefined, inp
 }
 
 /**
- * Aprobar transferencia en borrador: reserva y consume stock, pasa a EN_TRANSITO
+ * Aprobar solicitud: no modifica stock; deja la transferencia pendiente de despacho físico.
  */
 export async function approveTransfer(user: AuthUser, ip: string | undefined, id: number) {
   return withTx(async (c) => {
@@ -170,11 +170,19 @@ export async function approveTransfer(user: AuthUser, ip: string | undefined, id
       "UPDATE transfers SET status = 'PENDIENTE_DESPACHO' WHERE id = $1",
       [id]
     );
-    await c.query(
+    const resolved = await c.query<{ id: number }>(
       `UPDATE approval_requests SET status = 'APROBADO', resolved_by = $1, resolved_at = now()
-       WHERE entity_type = 'TRANSFER' AND entity_id = $2 AND status = 'PENDIENTE'`,
+       WHERE entity_type = 'TRANSFER' AND entity_id = $2 AND status = 'PENDIENTE'
+       RETURNING id`,
       [user.id, id]
     );
+    for (const approval of resolved.rows) {
+      await c.query(
+        `INSERT INTO approval_history (approval_request_id, action, performed_by, previous_status, new_status, notes)
+         VALUES ($1, 'APPROVED', $2, 'PENDIENTE', 'APROBADO', 'Aprobada; pendiente de despacho físico')`,
+        [approval.id, user.id]
+      );
+    }
     await writeAudit(c, {
       userId: user.id, action: 'TRANSFER_APPROVE', entity: 'transfer', entityId: id,
       details: { number: transfer.number, approvedBy: user.id, stockChanged: false }, ip,
@@ -257,7 +265,18 @@ export async function rejectTransfer(user: AuthUser, ip: string | undefined, id:
     if (t.rows[0].status !== 'BORRADOR') throw ApiError.conflict('Solo se pueden rechazar transferencias en borrador');
 
     await c.query(`UPDATE transfers SET status = 'ANULADO', voided_by = $1, voided_at = now(), void_reason = $2 WHERE id = $3`, [user.id, `Rechazada: ${reason}`, id]);
-    await c.query(`UPDATE approval_requests SET status = 'RECHAZADO', resolved_by = $1, resolved_at = now(), resolution_notes = $2 WHERE entity_type = 'TRANSFER' AND entity_id = $3 AND status = 'PENDIENTE'`, [user.id, reason, id]);
+    const rejected = await c.query<{ id: number }>(
+      `UPDATE approval_requests SET status = 'RECHAZADO', resolved_by = $1, resolved_at = now(), resolution_notes = $2
+       WHERE entity_type = 'TRANSFER' AND entity_id = $3 AND status = 'PENDIENTE' RETURNING id`,
+      [user.id, reason, id]
+    );
+    for (const approval of rejected.rows) {
+      await c.query(
+        `INSERT INTO approval_history (approval_request_id, action, performed_by, previous_status, new_status, notes)
+         VALUES ($1, 'REJECTED', $2, 'PENDIENTE', 'RECHAZADO', $3)`,
+        [approval.id, user.id, reason]
+      );
+    }
     await writeAudit(c, { userId: user.id, action: 'TRANSFER_REJECT', entity: 'transfer', entityId: id, details: { reason }, ip });
     return { ok: true };
   });
