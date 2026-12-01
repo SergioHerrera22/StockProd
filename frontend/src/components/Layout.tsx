@@ -41,7 +41,6 @@ const NAV: NavItem[] = [
   { to: '/ubicaciones', label: 'Locales', icon: '📍', perm: 'locations.manage' },
   { to: '/reconciliacion', label: 'Reconciliación', icon: '📊', perm: 'audit.read' },
   { to: '/config/confirmaciones', label: 'Confirmaciones / Segregación', icon: '🔒', perm: 'settings.write' },
-  { to: '/permisos-ubicacion', label: 'Permisos por ubicación', icon: '🔐', perm: 'users.manage' },
 ];
 
 export function Layout() {
