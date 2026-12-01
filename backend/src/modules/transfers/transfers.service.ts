@@ -33,6 +33,7 @@ export interface TransferDraftInput {
 async function validateTransferItems(c: PoolClient, items: TransferDraftInput['items']) {
   if (!items.length) throw ApiError.badRequest('La transferencia debe tener al menos un producto');
   const ids = items.map((i) => i.productId);
+  if (new Set(ids).size !== ids.length) throw ApiError.badRequest('No repitas productos: agrupá las cantidades en una sola línea.');
   const r = await c.query<{ id: number; name: string; is_active: boolean }>(
     'SELECT id, name, is_active FROM products WHERE id = ANY($1)', [ids]
   );
