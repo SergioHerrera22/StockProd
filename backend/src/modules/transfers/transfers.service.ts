@@ -257,8 +257,8 @@ export async function dispatchTransfer(user: AuthUser, ip: string | undefined, i
  */
 export async function rejectTransfer(user: AuthUser, ip: string | undefined, id: number, reason: string) {
   return withTx(async (c) => {
-    const t = await c.query<{ id: number; number: string; status: string; origin_location_id: number; destination_location_id: number }>(
-      'SELECT id, number, status, origin_location_id, destination_location_id FROM transfers WHERE id = $1 FOR UPDATE', [id]
+    const t = await c.query<{ id: number; number: string; status: string; origin_location_id: number; destination_location_id: number; created_by: number }>(
+      'SELECT id, number, status, origin_location_id, destination_location_id, created_by FROM transfers WHERE id = $1 FOR UPDATE', [id]
     );
     if (!t.rows[0]) throw ApiError.notFound('Transferencia no encontrada');
     assertTransferAccess(user, t.rows[0].origin_location_id, t.rows[0].destination_location_id);
