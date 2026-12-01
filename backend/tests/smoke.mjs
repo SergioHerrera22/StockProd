@@ -146,6 +146,7 @@ async function main() {
       ],
     },
   });
+  console.log('[3b] Respuesta importación:', JSON.stringify({ status: imp.status, body: imp.json }));
   ok(
     imp.status === 200 &&
       imp.json.created === 2 &&
