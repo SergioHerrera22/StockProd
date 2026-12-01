@@ -149,8 +149,7 @@ export async function approveTransfer(user: AuthUser, ip: string | undefined, id
     if (transfer.status !== 'BORRADOR') throw ApiError.conflict('Solo se pueden aprobar transferencias pendientes de aprobación');
     assertTransferAccess(user, transfer.origin_location_id, transfer.destination_location_id);
 
-    const setting = await getConfirmationSetting(c, 'TRANSFER', 'APPROVE');
-    if (setting?.enabled && setting.require_different_user && !setting.allow_same_user && transfer.created_by === user.id) {
+    if (transfer.created_by === user.id) {
       throw ApiError.forbidden('La aprobación debe realizarla una persona distinta de quien creó la transferencia.');
     }
 
@@ -162,7 +161,7 @@ export async function approveTransfer(user: AuthUser, ip: string | undefined, id
     const rules = await evaluateBusinessRules('TRANSFER', 'BEFORE_CONFIRM', {
       qty_sum: qtySum, location_id: transfer.origin_location_id, user_role: user.role,
     });
-    if (rules.some((rule) => rule.action.require_approval) && user.role === 'EMPLEADO') {
+    if (rules.some((rule) => rule.action.require_approval) && !['ENCARGADO', 'ADMIN'].includes(user.role)) {
       throw ApiError.forbidden('Esta transferencia requiere aprobación de un encargado o administrador.');
     }
 
@@ -263,6 +262,8 @@ export async function rejectTransfer(user: AuthUser, ip: string | undefined, id:
     );
     if (!t.rows[0]) throw ApiError.notFound('Transferencia no encontrada');
     assertTransferAccess(user, t.rows[0].origin_location_id, t.rows[0].destination_location_id);
+    if (t.rows[0].created_by === user.id) throw ApiError.forbidden('No podés rechazar una solicitud que vos mismo creaste.');
+    if (!['ENCARGADO', 'ADMIN'].includes(user.role)) throw ApiError.forbidden('Solo un encargado o administrador puede rechazar una transferencia.');
     if (t.rows[0].status !== 'BORRADOR') throw ApiError.conflict('Solo se pueden rechazar transferencias en borrador');
 
     await c.query(`UPDATE transfers SET status = 'ANULADO', voided_by = $1, voided_at = now(), void_reason = $2 WHERE id = $3`, [user.id, `Rechazada: ${reason}`, id]);
