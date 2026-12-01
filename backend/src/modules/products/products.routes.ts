@@ -4,7 +4,7 @@ import { query, pool, withTx } from '../../db/pool';
 import { writeAudit } from '../../services/audit.service';
 import { ApiError } from '../../lib/errors';
 import { asyncH } from '../../middleware/errorHandler';
-import { authRequired, requirePerm } from '../../middleware/auth';
+import { authRequired, requirePerm, requireAnyPerm } from '../../middleware/auth';
 import { pageParams, intParam, strParam, pathId } from '../../lib/pagination';
 import { createProduct, checkDuplicates, generateBarcode, updateProduct, updateProductBarcode, importProducts, ProductInput, scanDuplicates, bulkDeleteProducts } from './products.service';
 
@@ -283,7 +283,7 @@ router.post(
 
 router.get(
   '/barcode/new',
-  requirePerm('products.barcode.write'),
+  requireAnyPerm(['products.write', 'products.barcode.write']),
   asyncH(async (_req, res) => {
     const barcode = await generateBarcode();
     res.json({ barcode });
