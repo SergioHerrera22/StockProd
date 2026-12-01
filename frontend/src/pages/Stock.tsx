@@ -263,7 +263,7 @@ export default function StockPage() {
         />
       </div>
 
-      <Card className="print-area">
+      <Card>
         <div className="no-print mb-3 flex justify-end"><Button variant="secondary" onClick={() => window.print()}>🖨 Imprimir listado</Button></div>
         <h2 className="hidden text-lg font-bold print:block">ROBLES PINTURERÍAS · Listado de stock</h2>
         <DataTable
@@ -278,6 +278,29 @@ export default function StockPage() {
           selectedKeys={selected}
           onSelect={(keys) => setSelected(keys as Set<number>)}
         />
+        <div className="print-area hidden print:block">
+          <h2 className="mb-2 text-lg font-bold">ROBLES PINTURERÍAS · Listado de stock</h2>
+          <p className="mb-3 text-xs">Ubicación: {selectedLocation?.name ?? 'Consolidado'} · Productos incluidos: {rows.length}</p>
+          <table className="w-full border-collapse text-xs">
+            <thead><tr className="border-b border-slate-400 text-left">
+              <th className="py-1">Código</th><th className="py-1">Producto</th><th className="py-1">Marca</th>
+              {showColumns.map((loc) => <th key={loc.id} className="py-1 text-right">{loc.code}</th>)}
+              <th className="py-1 text-right">Disponible</th><th className="py-1 text-right">Físico</th><th className="py-1 text-right">Mín.</th><th className="py-1">Unidad</th>
+            </tr></thead>
+            <tbody>{rows.map((p) => {
+              const total = selectedLocation
+                ? Number(p.by_location?.[selectedLocation.code] ?? 0) - Number(p.by_reserved?.[selectedLocation.code] ?? 0)
+                : availableOf(p);
+              const physical = selectedLocation ? Number(p.by_location?.[selectedLocation.code] ?? 0) : Number(p.total_qty ?? 0);
+              return <tr key={p.id} className="border-b border-slate-200">
+                <td className="py-1">{p.code}</td><td className="py-1">{p.name}</td><td className="py-1">{p.brand ?? '—'}</td>
+                {showColumns.map((loc) => <td key={loc.id} className="py-1 text-right">{fmtQty(availableOf(p, loc.code))}</td>)}
+                <td className="py-1 text-right">{fmtQty(total)}</td><td className="py-1 text-right">{fmtQty(physical)}</td><td className="py-1 text-right">{fmtQty(p.min_stock)}</td><td className="py-1">{p.unit?.toLowerCase()}</td>
+              </tr>;
+            })}</tbody>
+          </table>
+          <p className="mt-2 text-[10px]">El listado corresponde a los resultados cargados según los filtros aplicados.</p>
+        </div>
       </Card>
 
       <Modal
