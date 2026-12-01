@@ -211,13 +211,18 @@ async function main() {
   ok(Number(stockNow.find((s) => s.location_id === dep.id)?.quantity) === 97, 'Doble confirmación NO volvió a descontar');
 
   // ---------- Entrega sin stock suficiente ----------
-  const tooMuch = await api('POST', '/deliveries?confirm=true', {
-    token: TE,
+  // Crear el borrador con ADMIN (ENCARGADO no tiene deliveries.write) y
+  // confirmar con ENCARGADO (deliveries.confirm): así se prueba la regla
+  // de stock y no se confunde con un rechazo de permisos al crear.
+  const noStockDraft = await api('POST', '/deliveries', {
+    token: T,
     body: { locationId: dep.id, invoiceNumber: '0001-99999999', items: [{ productId: pid, quantity: 99999 }] },
   });
-  // Hoy el confirm sin stock en NINGUNA ubicacion devuelve 409 de negocio
-  // ("Sin stock disponible ... en ninguna ubicacion"); el 403 quedo obsoleto.
-  ok(tooMuch.status === 409, 'Entrega sin stock devuelta como conflicto (409)');
+  ok(noStockDraft.status === 201, `Borrador sin stock creado (HTTP ${noStockDraft.status}; respuesta=${JSON.stringify(noStockDraft.json)})`);
+  const tooMuch = noStockDraft.status === 201
+    ? await api('POST', `/deliveries/${noStockDraft.json.id}/confirm`, { token: TE })
+    : { status: noStockDraft.status, json: noStockDraft.json };
+  ok(tooMuch.status === 409, `Entrega sin stock devuelta como conflicto (HTTP ${tooMuch.status}; respuesta=${JSON.stringify(tooMuch.json)})`);
 
   // ---------- Transferencia ----------
   console.log('[6] Transferencia entre ubicaciones');
