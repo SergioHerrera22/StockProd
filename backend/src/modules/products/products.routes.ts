@@ -415,7 +415,7 @@ const importSchema = z.object({
 
 router.post(
   '/import',
-  requirePerm('products.write'),
+  requirePerm('products.import'),
   asyncH(async (req, res) => {
     const { rows, updateExisting } = importSchema.parse(req.body);
     const result = await importProducts(req.user!, req.ip, rows as never, updateExisting);
