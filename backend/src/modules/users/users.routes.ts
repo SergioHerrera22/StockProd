@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
+import type { PoolClient } from 'pg';
 import { query, withTx } from '../../db/pool';
 import { ApiError } from '../../lib/errors';
 import { asyncH } from '../../middleware/errorHandler';
@@ -35,7 +36,7 @@ function validateLocationScope(data: { defaultLocationId?: number | null; allowe
   }
 }
 
-async function validateAllowedLocations(c: { query: (sql: string, params?: unknown[]) => Promise<{ rows: unknown[] }> }, ids?: number[]) {
+async function validateAllowedLocations(c: PoolClient, ids?: number[]) {
   if (!ids?.length) return;
   const unique = [...new Set(ids)];
   const result = await c.query('SELECT id FROM locations WHERE id = ANY($1::int[]) AND is_active = true', [unique]);
@@ -95,8 +96,8 @@ router.put(
     const data = userSchema.partial().parse(req.body);
     if (data.password) throw ApiError.badRequest('Usa la opcion de restablecer contraseña');
 
-    const current = await query<{ id: number; default_location_id: number | null; restrict_to_location: boolean }>(
-      'SELECT id, default_location_id, restrict_to_location FROM users WHERE id = $1', [id]
+    const current = await query<{ id: number; default_location_id: number | null; restrict_to_location: boolean; allowed_location_ids: number[] }>(
+      'SELECT id, default_location_id, restrict_to_location, allowed_location_ids FROM users WHERE id = $1', [id]
     );
     const existing = current.rows[0];
     if (!existing) throw ApiError.notFound('Usuario no encontrado');
@@ -104,7 +105,8 @@ router.put(
     const nextDefaultLocationId = data.defaultLocationId === undefined ? existing.default_location_id : data.defaultLocationId;
     const nextRestriction = data.restrictToLocation === undefined ? existing.restrict_to_location : data.restrictToLocation;
     validateRestriction({ restrictToLocation: nextRestriction, defaultLocationId: nextDefaultLocationId });
-    validateLocationScope({ defaultLocationId: nextDefaultLocationId, allowedLocationIds: data.allowedLocationIds });
+    const nextAllowedLocationIds = data.allowedLocationIds ?? existing.allowed_location_ids ?? [];
+    validateLocationScope({ defaultLocationId: nextDefaultLocationId, allowedLocationIds: nextAllowedLocationIds });
 
     await withTx(async (c) => {
       await validateAllowedLocations(c, data.allowedLocationIds);
