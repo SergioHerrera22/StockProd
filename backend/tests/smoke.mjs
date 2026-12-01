@@ -54,6 +54,23 @@ async function main() {
   const TE = encargLogin.status === 200 ? encargLogin.json.token : T;
   ok(TE !== T, 'Encargado disponible para segregación de funciones');
 
+  // Segundo encargado: debe ser una persona distinta del despachante para recibir transferencias.
+  await api('POST', '/users', {
+    token: T,
+    body: { username: 'receptor_smoke', fullName: 'Receptor Smoke', role: 'ENCARGADO', password: 'receptor123' },
+  });
+  const receiverUsers = await api('GET', '/users', { token: T });
+  const receiverUser = receiverUsers.json?.users?.find((u) => u.username === 'receptor_smoke');
+  if (receiverUser && !receiverUser.is_active) {
+    await api('PUT', `/users/${receiverUser.id}`, { token: T, body: { isActive: true } });
+  }
+  const receiverLogin = await api('POST', '/auth/login', { body: { username: 'receptor_smoke', password: 'receptor123' } });
+  if (receiverLogin.status !== 200 || !receiverLogin.json?.token) {
+    throw new Error(`No se pudo autenticar receptor_smoke para probar segregación: HTTP ${receiverLogin.status} ${JSON.stringify(receiverLogin.json)}`);
+  }
+  const TR = receiverLogin.json.token;
+  ok(TR !== TE && TR !== T, 'Segundo encargado disponible como receptor independiente');
+
   const me = await api('GET', '/auth/me', { token: T });
   ok(me.json?.user?.role === 'ADMIN', 'GET /auth/me devuelve rol');
 
@@ -182,7 +199,7 @@ async function main() {
   ok(Number(stockNow.find((s) => s.location_id === dep.id)?.quantity) === 100, 'El borrador NO descuenta stock');
 
   const confirm = await api('POST', `/deliveries/${draft.json.id}/confirm`, { token: TE });
-  ok(confirm.status === 200, 'Entrega confirmada por encargado');
+  ok(confirm.status === 200, `Entrega confirmada por encargado (HTTP ${confirm.status}; respuesta=${JSON.stringify(confirm.json)})`);
 
   stockNow = (await api('GET', `/products/${pid}`, { token: T })).json.stock;
   ok(Number(stockNow.find((s) => s.location_id === dep.id)?.quantity) === 97, 'Confirmación descontó 3 (de 8 facturadas, entregar 3)');
@@ -208,30 +225,38 @@ async function main() {
     token: T,
     body: { originLocationId: dep.id, destinationLocationId: suc1.id, items: [{ productId: pid, quantity: 20 }] },
   });
-  ok(transfer.status === 201 && transfer.json.number.startsWith('T-'), `Transferencia ${transfer.json?.number} enviada`);
+  ok(transfer.status === 201 && transfer.json.number.startsWith('T-') && transfer.json.status === 'PENDIENTE_DESPACHO', `Transferencia ${transfer.json?.number} creada pendiente de despacho (HTTP ${transfer.status}; respuesta=${JSON.stringify(transfer.json)})`);
+
+  // Crear la solicitud no descuenta stock: el movimiento físico sucede al despachar.
+  stockNow = (await api('GET', `/products/${pid}`, { token: T })).json.stock;
+  ok(Number(stockNow.find((s) => s.location_id === dep.id)?.quantity) === 97, 'Crear transferencia NO descuenta el origen');
+  ok(Number(stockNow.find((s) => s.location_id === suc1.id)?.quantity) === 0, 'Destino sin stock antes del despacho');
+
+  const dispatch = await api('POST', `/transfers/${transfer.json.id}/dispatch`, { token: TE });
+  ok(dispatch.status === 200 && dispatch.json.status === 'EN_TRANSITO', `Despacho descontó stock y pasó a tránsito (HTTP ${dispatch.status}; respuesta=${JSON.stringify(dispatch.json)})`);
 
   stockNow = (await api('GET', `/products/${pid}`, { token: T })).json.stock;
-  ok(Number(stockNow.find((s) => s.location_id === dep.id)?.quantity) === 77, 'Origen descontó 20');
+  ok(Number(stockNow.find((s) => s.location_id === dep.id)?.quantity) === 77, 'Origen descontó 20 al despachar');
   ok(Number(stockNow.find((s) => s.location_id === suc1.id)?.quantity) === 0, 'Destino NO tiene stock aún (en tránsito)');
 
   const tDetail = (await api('GET', `/transfers/${transfer.json.id}`, { token: T })).json.transfer;
   ok(tDetail.status === 'EN_TRANSITO', 'Estado EN_TRANSITO');
 
   const receive = await api('POST', `/transfers/${transfer.json.id}/receive`, {
-    token: TE,
+    token: TR,
     body: { items: [{ itemId: tDetail.items[0].id, quantityReceived: 15 }] },
   });
-  ok(receive.status === 200 && receive.json.status === 'RECIBIDO_CON_DIF', 'Recepción parcial registrada con diferencia');
+  ok(receive.status === 200 && receive.json.status === 'RECIBIDO_CON_DIF', `Recepción parcial registrada (HTTP ${receive.status}; respuesta=${JSON.stringify(receive.json)})`);
 
   stockNow = (await api('GET', `/products/${pid}`, { token: T })).json.stock;
   ok(Number(stockNow.find((s) => s.location_id === suc1.id)?.quantity) === 15, 'Sucursal 1 recibió 15');
   ok(Number(stockNow.find((s) => s.location_id === suc2.id)?.quantity) === 0, 'Sucursal 2 sigue en cero (stocks independientes)');
 
   const secondReceive = await api('POST', `/transfers/${transfer.json.id}/receive`, {
-    token: TE,
+    token: TR,
     body: { items: [{ itemId: tDetail.items[0].id, quantityReceived: 5 }] },
   });
-  ok(secondReceive.status === 200 && secondReceive.json.status === 'RECIBIDO', 'Segunda recepción acumulativa completa la transferencia');
+  ok(secondReceive.status === 200 && secondReceive.json.status === 'RECIBIDO', `Segunda recepción acumulativa completa la transferencia (HTTP ${secondReceive.status}; respuesta=${JSON.stringify(secondReceive.json)})`);
 
   stockNow = (await api('GET', `/products/${pid}`, { token: T })).json.stock;
   ok(Number(stockNow.find((s) => s.location_id === suc1.id)?.quantity) === 20, 'Destino acumula 15 + 5 sin sobrescribir ni duplicar');
