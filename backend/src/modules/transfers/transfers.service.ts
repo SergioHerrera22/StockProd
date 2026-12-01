@@ -249,10 +249,11 @@ export async function dispatchTransfer(user: AuthUser, ip: string | undefined, i
  */
 export async function rejectTransfer(user: AuthUser, ip: string | undefined, id: number, reason: string) {
   return withTx(async (c) => {
-    const t = await c.query<{ id: number; number: string; status: string }>(
-      'SELECT id, number, status FROM transfers WHERE id = $1 FOR UPDATE', [id]
+    const t = await c.query<{ id: number; number: string; status: string; origin_location_id: number; destination_location_id: number }>(
+      'SELECT id, number, status, origin_location_id, destination_location_id FROM transfers WHERE id = $1 FOR UPDATE', [id]
     );
     if (!t.rows[0]) throw ApiError.notFound('Transferencia no encontrada');
+    assertTransferAccess(user, t.rows[0].origin_location_id, t.rows[0].destination_location_id);
     if (t.rows[0].status !== 'BORRADOR') throw ApiError.conflict('Solo se pueden rechazar transferencias en borrador');
 
     await c.query(`UPDATE transfers SET status = 'ANULADO', voided_by = $1, voided_at = now(), void_reason = $2 WHERE id = $3`, [user.id, `Rechazada: ${reason}`, id]);
@@ -391,10 +392,11 @@ export async function receiveTransfer(
  */
 export async function verifyTransferReceipt(user: AuthUser, ip: string | undefined, id: number) {
   return withTx(async (c) => {
-    const t = await c.query<{ id: number; number: string; status: string; received_by: number }>(
-      'SELECT id, number, status, received_by FROM transfers WHERE id = $1 FOR UPDATE', [id]
+    const t = await c.query<{ id: number; number: string; status: string; received_by: number; destination_location_id: number }>(
+      'SELECT id, number, status, received_by, destination_location_id FROM transfers WHERE id = $1 FOR UPDATE', [id]
     );
     if (!t.rows[0]) throw ApiError.notFound('Transferencia no encontrada');
+    assertLocationAccess(user, t.rows[0].destination_location_id);
     if (!['RECIBIDO', 'RECIBIDO_CON_DIF'].includes(t.rows[0].status)) {
       throw ApiError.conflict('Solo se pueden verificar transferencias recibidas');
     }
@@ -521,7 +523,7 @@ export async function voidTransfer(user: AuthUser, ip: string | undefined, id: n
   });
 }
 
-export async function getTransfer(id: number) {
+export async function getTransfer(id: number, user: AuthUser) {
   // Lectura pura: sin transaccion (antes withTx = BEGIN/COMMIT de regalo)
   const c = await pool.connect();
   try {
@@ -543,6 +545,7 @@ export async function getTransfer(id: number) {
        WHERE t.id = $1`, [id]
     );
     if (!head.rows[0]) return null;
+    assertTransferAccess(user, Number(head.rows[0].origin_location_id), Number(head.rows[0].destination_location_id));
     const items = await c.query(
       `SELECT ti.id, ti.product_id, ti.quantity_sent, ti.quantity_received,
               p.code, p.name, p.unit
@@ -555,11 +558,12 @@ export async function getTransfer(id: number) {
   }
 }
 
-export async function listTransfers(opts: { status?: string; locationId?: number; page: number; pageSize: number; offset: number }) {
+export async function listTransfers(opts: { status?: string; locationId?: number; locationIds?: number[]; page: number; pageSize: number; offset: number }) {
   const params: unknown[] = [];
   const where: string[] = [];
   if (opts.status) { params.push(opts.status); where.push(`t.status = $${params.length}`); }
-  if (opts.locationId) { params.push(opts.locationId); where.push(`(t.origin_location_id = $${params.length} OR t.destination_location_id = $${params.length})`); }
+  if (opts.locationId) { params.push(opts.locationId); where.push(`(t.origin_location_id = ${params.length} OR t.destination_location_id = ${params.length})`); }
+  if (opts.locationIds?.length) { params.push(opts.locationIds); where.push(`(t.origin_location_id = ANY(${params.length}::int[]) OR t.destination_location_id = ANY(${params.length}::int[]))`); }
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
   // Un solo round-trip: el total viene en cada fila con COUNT(*) OVER()
   const rows = await query<{ total?: string }>(
