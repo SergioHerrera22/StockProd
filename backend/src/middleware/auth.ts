@@ -128,6 +128,16 @@ export function authRequired(req: Request, _res: Response, next: NextFunction) {
     });
 }
 
+export function requireAnyPerm(permissions: Permission[]) {
+  return (req: Request, _res: Response, next: NextFunction) => {
+    if (!req.user) return next(ApiError.unauthorized());
+    if (!permissions.some((permission) => hasPermission(req.user!.role, permission, req.user!.permissions))) {
+      return next(ApiError.forbidden());
+    }
+    next();
+  };
+}
+
 export function requirePerm(permission: Permission) {
   return (req: Request, _res: Response, next: NextFunction) => {
     if (!req.user) return next(ApiError.unauthorized());
