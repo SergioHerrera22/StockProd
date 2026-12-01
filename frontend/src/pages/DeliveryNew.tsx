@@ -176,12 +176,18 @@ export default function DeliveryNew() {
     const ambiguous: string[] = [];
     let imported = 0;
     const normalizeCode = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('es').replace(/[^a-z0-9]/g, '');
+    const normalizeNumericCode = (value: string) => /^\d+$/.test(value.trim()) ? value.trim().replace(/^0+(?=\d)/, '') : normalizeCode(value);
     for (const row of rows) {
       try {
         const codeResult = await api<{ products: StockRow[] }>(`/stock${qs({ q: row.code, locationId, limit: 30 })}`);
-        let matches = codeResult.products.filter((p) => p.code.trim().toLocaleLowerCase('es') === row.code.trim().toLocaleLowerCase('es'));
+        const candidates = codeResult.products;
+        const codesOf = (p: StockRow) => [p.code, p.barcode ?? ''].filter(Boolean);
+        let matches = candidates.filter((p) => codesOf(p).some((value) => value.trim().toLocaleLowerCase('es') === row.code.trim().toLocaleLowerCase('es')));
         if (!matches.length) {
-          matches = codeResult.products.filter((p) => normalizeCode(p.code) === normalizeCode(row.code));
+          matches = candidates.filter((p) => codesOf(p).some((value) => normalizeCode(value) === normalizeCode(row.code)));
+        }
+        if (!matches.length && /^\d+$/.test(row.code.trim())) {
+          matches = candidates.filter((p) => codesOf(p).some((value) => /^\d+$/.test(value.trim()) && normalizeNumericCode(value) === normalizeNumericCode(row.code)));
         }
         if (!matches.length && row.description.trim()) {
           const descriptionResult = await api<{ products: StockRow[] }>(`/stock${qs({ q: row.description, locationId, limit: 30 })}`);
