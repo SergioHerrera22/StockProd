@@ -48,7 +48,7 @@ router.get(
         `SELECT t.*,
                 (t.total_qty - t.total_reserved) AS available
          FROM (
-            SELECT p.id, p.code, p.name, p.brand, p.unit, p.min_stock, p.cost,
+            SELECT p.id, p.code, p.barcode, p.name, p.brand, p.unit, p.min_stock, p.cost,
                    c.name AS category_name,
                    COALESCE(SUM(sb.quantity) FILTER (WHERE true ${locFilter}), 0) AS total_qty,
                    COALESCE(SUM(sb.reserved_quantity) FILTER (WHERE true ${locFilter}), 0) AS total_reserved,
