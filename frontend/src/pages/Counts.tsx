@@ -241,8 +241,10 @@ export default function Counts() {
         {!detail ? (
           <div className="flex justify-center py-8"><Spinner /></div>
         ) : (
-          <div>
-            <div className="sticky top-0 z-10 mb-3 space-y-2 bg-white pb-2">
+          <div className="print-area">
+            <div className="no-print mb-3 flex justify-end"><Button variant="secondary" onClick={() => window.print()}>🖨 Imprimir inventario</Button></div>
+            <h2 className="hidden text-lg font-bold print:block">ROBLES PINTURERÍAS · Inventario {detail.number} — {detail.location_name}</h2>
+            <div className="no-print sticky top-0 z-10 mb-3 space-y-2 bg-white pb-2">
               <SearchInput
                 value={countSearch}
                 onChange={(value) => setCountSearch(value)}

@@ -397,7 +397,9 @@ export default function Transfers() {
         }
       >
         {detail && (
-          <div>
+          <div className="print-area">
+            <div className="no-print mb-3 flex justify-end"><Button variant="secondary" onClick={() => window.print()}>🖨 Imprimir detalle</Button></div>
+            <h2 className="hidden text-lg font-bold print:block">ROBLES PINTURERÍAS · Detalle de transferencia</h2>
             <div className="mb-3 grid grid-cols-2 gap-2 text-sm">
               <div><span className="text-slate-400">Origen:</span> {detail.origin_name}</div>
               <div><span className="text-slate-400">Destino:</span> {detail.destination_name}</div>
