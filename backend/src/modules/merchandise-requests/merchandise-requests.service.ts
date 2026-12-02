@@ -45,8 +45,11 @@ export async function getMerchandiseRequest(user: AuthUser, id: number) {
     const manager=hasPermission(user.role,'merchandise_requests.manage',user.permissions);
     if(manager) await assertWarehouseManager(user,c);
     if(!manager && Number(row.destination_location_id)!==Number(user.locationId)) throw ApiError.forbidden();
-    const items=await c.query(`SELECT i.*,p.code,p.barcode,p.name,p.unit FROM merchandise_request_items i
-      JOIN products p ON p.id=i.product_id WHERE i.request_id=$1 ORDER BY p.name`,[id]);
+    const items=await c.query(`SELECT i.*,p.code,p.barcode,p.name,p.unit,
+      COALESCE((SELECT SUM(pi.quantity_prepared) FROM merchandise_request_preparation_items pi WHERE pi.request_item_id=i.id),0)::text AS quantity_prepared,
+      (i.quantity_requested-COALESCE((SELECT SUM(pi.quantity_prepared) FROM merchandise_request_preparation_items pi WHERE pi.request_item_id=i.id),0))::text AS quantity_to_prepare
+      FROM merchandise_request_items i JOIN products p ON p.id=i.product_id
+      WHERE i.request_id=$1 ORDER BY p.name`,[id]);
     return { ...row, items:items.rows };
   });
 }
@@ -160,7 +163,15 @@ export async function setMerchandiseRequestStatus(user: AuthUser,id:number,statu
     stage='bloquear pedido';
     const r=await c.query('SELECT id,status FROM merchandise_requests WHERE id=$1 FOR UPDATE',[id]);
     if(!r.rows[0])throw ApiError.notFound('Pedido no encontrado');
-    if(!['PENDIENTE','VISTO','EN_PREPARACION'].includes(r.rows[0].status))throw ApiError.conflict('El pedido ya fue tomado o resuelto.');
+    if(status==='ATENDIDO' && r.rows[0].status!=='EN_PREPARACION') throw ApiError.conflict('Solo se puede marcar atendido un pedido completamente preparado.');
+    if(status==='RECHAZADO' && !['PENDIENTE','VISTO','EN_PREPARACION','ENTREGA_PARCIAL'].includes(r.rows[0].status)) throw ApiError.conflict('El pedido ya fue resuelto.');
+    if(status==='ATENDIDO') {
+      const totals=await c.query(`SELECT COUNT(*) FILTER (WHERE COALESCE(prepared.total,0)<i.quantity_requested)::int AS incomplete
+        FROM merchandise_request_items i LEFT JOIN LATERAL
+        (SELECT SUM(quantity_prepared) AS total FROM merchandise_request_preparation_items WHERE request_item_id=i.id) prepared ON true
+        WHERE i.request_id=$1`,[id]);
+      if(Number(totals.rows[0]?.incomplete)>0) throw ApiError.conflict('No se puede marcar atendido: todavía hay cantidades sin preparar.');
+    }
     if(status==='RECHAZADO'&&(!reason||reason.trim().length<5))throw ApiError.badRequest('Indicá el motivo del rechazo.');
     stage='actualizar estado del pedido';
     // El parámetro $1 es un ENUM en la asignación; tiparlo explícitamente
