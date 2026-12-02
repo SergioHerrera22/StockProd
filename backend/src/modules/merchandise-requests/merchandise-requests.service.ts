@@ -14,15 +14,26 @@ async function centralWarehouseId(c: PoolClient): Promise<number> {
   if (r.rows.length !== 1) throw ApiError.conflict('Debe existir exactamente un Depósito Central activo para gestionar pedidos.');
   return r.rows[0].id;
 }
-export async function listMerchandiseRequests(user: AuthUser, status?: string) {
+export async function listMerchandiseRequests(user: AuthUser, filters: { status?: string; search?: string; branch?: string; page?: number; pageSize?: number } = {}) {
   const params: unknown[] = [];
-  let where = '';
-  if (hasPermission(user.role,'merchandise_requests.manage',user.permissions)) {
-    await assertWarehouseManager(user);
-  }
+  const conditions: string[] = [];
+  if (hasPermission(user.role,'merchandise_requests.manage',user.permissions)) await assertWarehouseManager(user);
   const manager = hasPermission(user.role,'merchandise_requests.manage',user.permissions);
-  if (!manager) { params.push(user.locationId); where = 'WHERE r.destination_location_id=$1'; }
-  if (status) { params.push(status); where += (where ? ' AND ' : 'WHERE ') + 'r.status=$' + params.length; }
+  if (!manager) { params.push(user.locationId); conditions.push(`r.destination_location_id=$${params.length}`); }
+  if (filters.status) { params.push(filters.status); conditions.push(`r.status=$${params.length}`); }
+  if (filters.branch?.trim() && manager) { params.push(`%${filters.branch.trim()}%`); conditions.push(`dst.name ILIKE $${params.length}`); }
+  if (filters.search?.trim()) {
+    params.push(`%${filters.search.trim()}%`);
+    conditions.push(`(r.number ILIKE $${params.length} OR u.full_name ILIKE $${params.length} OR u.username ILIKE $${params.length})`);
+  }
+  const where = conditions.length ? 'WHERE ' + conditions.join(' AND ') : '';
+  const count = await query(`SELECT count(*)::int total FROM merchandise_requests r JOIN locations dst ON dst.id=r.destination_location_id JOIN users u ON u.id=r.created_by ${where}`, params);
+  const pageSize = Math.min(100, Math.max(1, Number(filters.pageSize) || 25));
+  const total = Number(count.rows[0]?.total || 0);
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(totalPages, Math.max(1, Number(filters.page) || 1));
+  const offset = (page - 1) * pageSize;
+  const listParams = [...params, pageSize, offset];
   const result = await query(
     `SELECT r.id,r.number,r.status,r.notes,r.created_at,r.destination_location_id,
       dst.name destination_name,u.full_name created_by_name,u.username,
@@ -30,8 +41,8 @@ export async function listMerchandiseRequests(user: AuthUser, status?: string) {
      FROM merchandise_requests r
      JOIN locations dst ON dst.id=r.destination_location_id
      JOIN users u ON u.id=r.created_by
-     ${where} ORDER BY r.created_at DESC LIMIT 200`, params);
-  return result.rows;
+     ${where} ORDER BY r.created_at DESC,r.id DESC LIMIT ${listParams.length-1} OFFSET ${listParams.length}`, listParams);
+  return { requests: result.rows, pagination: { page, pageSize, total, totalPages } };
 }
 export async function getMerchandiseRequest(user: AuthUser, id: number) {
   return withTx(async c => {
@@ -74,7 +85,9 @@ export async function createMerchandiseRequest(user: AuthUser, items: RequestIte
       throw ApiError.badRequest('La cantidad acumulada supera la precisión permitida.');
     merged.set(it.productId,total);
   }
-  if(!merged.size) throw ApiError.badRequest('Agregá al menos un producto.');
+  if(merged.size<2) throw ApiError.badRequest('El pedido debe incluir al menos 2 artículos diferentes. Agregá otro producto.');
+  const totalUnits=[...merged.values()].reduce((total,quantity)=>total+quantity,0);
+  if(totalUnits<3) throw ApiError.badRequest('El pedido debe sumar al menos 3 unidades en total.');
   return withTx(async c=>{
     const origin=await centralWarehouseId(c);
     if(origin===user.locationId) throw ApiError.badRequest('El pedido debe realizarse desde una sucursal.');
