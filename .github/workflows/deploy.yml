@@ -238,7 +238,7 @@ jobs:
           echo "index_sha256=$INDEX_SHA256" >> "$GITHUB_OUTPUT"
           echo "Frontend index SHA256: $INDEX_SHA256"
           echo "Frontend assets:"
-          find public/assets -maxdepth 1 -type f -printf '%f\\n' | sort
+          find public/assets -maxdepth 1 -type f -printf '%f\n' | sort
 
       - name: Download package files
         uses: actions/download-artifact@v4
