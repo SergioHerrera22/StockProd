@@ -177,6 +177,13 @@ export default function Users() {
       toast.error('Usuario y nombre son obligatorios');
       return;
     }
+    if (form.role === 'ENCARGADO' && form.permissions.includes('merchandise_requests.manage')) {
+      const location = locations.find((item) => String(item.id) === form.defaultLocationId);
+      if (location?.type !== 'DEPOSITO') {
+        toast.error('Para gestionar pedidos de todas las sucursales, el encargado debe tener como ubicación habitual el Depósito Central.');
+        return;
+      }
+    }
     if (form.role !== 'ADMIN' && !form.allLocations && form.allowedLocationIds.length === 0) {
       toast.error('Elegí al menos una ubicación o activá el acceso a todas las ubicaciones.');
       return;
@@ -316,7 +323,7 @@ export default function Users() {
           <Field label="Rol" required hint="Define los permisos del usuario">
             <Select value={form.role} onChange={(e) => { const role = e.target.value as Role; setForm({ ...form, role, permissions: [...PERMISSIONS[role]] }); }}>
               <option value="EMPLEADO">Vendedor — entregas, stock, productos y transferencias</option>
-              <option value="ENCARGADO">Encargado — depósitos, entradas, pedidos, transferencias e inventarios</option>
+              <option value="ENCARGADO">Encargado — stock, depósitos, entradas, pedidos, transferencias e inventarios</option>
               <option value="TRANSPORTE">Transporte — repartos y GPS</option>
               <option value="ADMIN">Administrador — acceso total</option>
             </Select>
