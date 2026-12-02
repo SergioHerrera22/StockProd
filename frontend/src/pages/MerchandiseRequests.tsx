@@ -67,7 +67,8 @@ export default function MerchandiseRequests(){
   {q&&<Button size="sm" variant="secondary" onClick={()=>void search(q)}>Buscar</Button>}
    {results.length>0&&<div className="max-h-64 divide-y overflow-y-auto rounded-lg border">{results.map(p=><label key={p.id} className="flex w-full cursor-pointer items-center justify-between gap-3 p-3 text-left hover:bg-slate-50"><span><b>{p.name}</b><small className="block text-slate-500">{p.code}{p.brand?' · '+p.brand:''}</small></span><input type="checkbox" checked={Boolean(selectedProducts[p.id])} onChange={e=>setSelectedProducts(old=>{const next={...old};if(e.target.checked)next[p.id]=p;else delete next[p.id];return next;})}/></label>)}</div>}
    {Object.keys(selectedProducts).length>0&&<div className="flex items-center justify-between"><small className="text-slate-500">{Object.keys(selectedProducts).length} producto(s) seleccionados</small><Button size="sm" onClick={addSelected}>Agregar seleccionados</Button></div>}
-  <h3 className="font-semibold">Productos del pedido ({cart.length})</h3>\n  <p className="text-xs text-slate-500">Mínimo 2 artículos diferentes. Podés pedir 1 o más unidades de cada uno.</p>
+  <h3 className="font-semibold">Productos del pedido ({cart.length})</h3>
+  <p className="text-xs text-slate-500">Mínimo 2 artículos diferentes. Podés pedir 1 o más unidades de cada uno.</p>
   {cart.length === 0 ? (
     <p className="rounded-lg bg-slate-50 p-5 text-center text-sm text-slate-500">
       Escaneá o buscá al menos 2 productos diferentes para completar el pedido.
