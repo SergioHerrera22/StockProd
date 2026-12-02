@@ -9,7 +9,7 @@ import { useToast } from '../components/Toast';
 type Req={id:number;number:string;status:string;notes:string|null;created_at:string;destination_name:string;created_by_name:string;item_count:number};
 type ProductOption={id:number;code:string;barcode:string|null;name:string;brand:string|null;unit:string};
 type Item={productId:number;code:string;name:string;quantity:number;unit:string};
-type Detail=Req & {origin_name:string;warehouse_observation:string|null;warehouse_observation_by_name:string|null;warehouse_observation_at:string|null;items:Array<{id:number;product_id:number;quantity_requested:string;quantity_missing:string;code:string;name:string;unit:string}>};
+type Detail=Req & {origin_name:string;warehouse_observation:string|null;warehouse_observation_by_name:string|null;warehouse_observation_at:string|null;items:Array<{id:number;product_id:number;quantity_requested:string;quantity_missing:string;quantity_prepared:string;quantity_to_prepare:string;code:string;name:string;unit:string}>};
 function displayUnit(unit:string,quantity:string|number){const normalized=unit.trim().toLocaleUpperCase('es-AR');if(normalized==='UNIDAD'||normalized==='UNIDADES')return Number(quantity)===1?'unidad':'unidades';return unit;}
 const stateLabel:Record<string,string>={PENDIENTE:'Pendiente',VISTO:'Visto',EN_PREPARACION:'Preparado / Por enviar',ENTREGA_PARCIAL:'Entrega parcial',ATENDIDO:'Atendido',RECHAZADO:'Rechazado'};
 export default function MerchandiseRequests(){
@@ -126,7 +126,9 @@ export default function MerchandiseRequests(){
    <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-sm text-slate-500">
     <span>Código: {i.code}</span>
     <span className="font-semibold text-slate-800">Solicitado: {fmtQty(i.quantity_requested)} {displayUnit(i.unit,i.quantity_requested)}</span>
-    <span className="font-semibold text-amber-700">Faltante: {fmtQty(i.quantity_missing ?? '0')} {displayUnit(i.unit,i.quantity_missing ?? '0')}</span>
+    <span className="font-semibold text-emerald-700">Preparado: {fmtQty(i.quantity_prepared ?? '0')} {displayUnit(i.unit,i.quantity_prepared ?? '0')}</span>
+    <span className="font-semibold text-amber-700">Por preparar: {fmtQty(i.quantity_to_prepare ?? i.quantity_requested)} {displayUnit(i.unit,i.quantity_to_prepare ?? i.quantity_requested)}</span>
+    <span className="font-semibold text-orange-700">Faltante para esta tanda: {fmtQty(i.quantity_missing ?? '0')} {displayUnit(i.unit,i.quantity_missing ?? '0')}</span>
    </div>
    {manager&&['PENDIENTE','VISTO','EN_PREPARACION','ENTREGA_PARCIAL'].includes(detail.status)&&<div className="mt-3 flex items-end gap-2">
     <Field label="Cantidad faltante"><Input type="number" min="0" max={i.quantity_requested} step="0.001" value={missingValues[i.id]??'0'} onChange={e=>setMissingValues(old=>({...old,[i.id]:e.target.value}))}/></Field>
