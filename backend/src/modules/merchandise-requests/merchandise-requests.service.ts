@@ -75,6 +75,8 @@ export async function createMerchandiseRequest(user: AuthUser, items: RequestIte
     merged.set(it.productId,total);
   }
   if(merged.size<2) throw ApiError.badRequest('El pedido debe incluir al menos 2 artículos diferentes. Agregá otro producto.');
+  const totalUnits=[...merged.values()].reduce((total,quantity)=>total+quantity,0);
+  if(totalUnits<3) throw ApiError.badRequest('El pedido debe sumar al menos 3 unidades en total.');
   return withTx(async c=>{
     const origin=await centralWarehouseId(c);
     if(origin===user.locationId) throw ApiError.badRequest('El pedido debe realizarse desde una sucursal.');
