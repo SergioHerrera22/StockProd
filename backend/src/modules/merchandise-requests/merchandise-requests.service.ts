@@ -34,6 +34,8 @@ export async function listMerchandiseRequests(user: AuthUser, filters: { status?
   const page = Math.min(totalPages, Math.max(1, Number(filters.page) || 1));
   const offset = (page - 1) * pageSize;
   const listParams = [...params, pageSize, offset];
+  const limitPlaceholder = params.length + 1;
+  const offsetPlaceholder = params.length + 2;
   const result = await query(
     `SELECT r.id,r.number,r.status,r.notes,r.created_at,r.destination_location_id,
       dst.name destination_name,u.full_name created_by_name,u.username,
@@ -41,7 +43,7 @@ export async function listMerchandiseRequests(user: AuthUser, filters: { status?
      FROM merchandise_requests r
      JOIN locations dst ON dst.id=r.destination_location_id
      JOIN users u ON u.id=r.created_by
-     ${where} ORDER BY r.created_at DESC,r.id DESC LIMIT ${listParams.length-1} OFFSET ${listParams.length}`, listParams);
+     ${where} ORDER BY r.created_at DESC,r.id DESC LIMIT ${limitPlaceholder} OFFSET ${offsetPlaceholder}`, listParams);
   return { requests: result.rows, pagination: { page, pageSize, total, totalPages } };
 }
 export async function getMerchandiseRequest(user: AuthUser, id: number) {
