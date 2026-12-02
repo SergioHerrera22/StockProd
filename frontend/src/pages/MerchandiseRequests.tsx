@@ -148,7 +148,7 @@ export default function MerchandiseRequests(){
   <b>Observación del depósito</b><p className="mt-1 whitespace-pre-wrap">{detail.warehouse_observation}</p>
   <small className="mt-2 block text-slate-500">{detail.warehouse_observation_by_name||'Encargado'}{detail.warehouse_observation_at?' · '+fmtDateTime(detail.warehouse_observation_at):''}</small>
  </div>}
- {manager&&['PENDIENTE','VISTO','EN_PREPARACION'].includes(detail.status)&&<div className="space-y-2 rounded-lg border border-slate-200 p-3">
+ {manager&&['PENDIENTE','VISTO','EN_PREPARACION','ENTREGA_PARCIAL'].includes(detail.status)&&<div className="space-y-2 rounded-lg border border-slate-200 p-3">
   <Field label="Observación del depósito"><Textarea rows={3} maxLength={1000} value={warehouseObservation} onChange={e=>setWarehouseObservation(e.target.value)} placeholder="Agregá una aclaración para este pedido…"/></Field>
   <div className="flex justify-end"><Button size="sm" variant="secondary" disabled={busy} onClick={()=>void saveObservation()}>Guardar observación</Button></div>
  </div>}
