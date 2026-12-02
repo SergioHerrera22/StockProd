@@ -111,7 +111,7 @@ export async function saveWarehouseObservation(user: AuthUser, id: number, obser
       'SELECT status, warehouse_observation FROM merchandise_requests WHERE id=$1 FOR UPDATE', [id]
     );
     if (!current.rows[0]) throw ApiError.notFound('Pedido no encontrado');
-    if (!['PENDIENTE','VISTO','EN_PREPARACION'].includes(current.rows[0].status)) {
+    if (!['PENDIENTE','VISTO','EN_PREPARACION','ENTREGA_PARCIAL'].includes(current.rows[0].status)) {
       throw ApiError.conflict('No se puede modificar la observación de un pedido resuelto.');
     }
     const clean = observation.trim();
