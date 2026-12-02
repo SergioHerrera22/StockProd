@@ -43,7 +43,7 @@ export async function listMerchandiseRequests(user: AuthUser, filters: { status?
      FROM merchandise_requests r
      JOIN locations dst ON dst.id=r.destination_location_id
      JOIN users u ON u.id=r.created_by
-     ${where} ORDER BY r.created_at DESC,r.id DESC LIMIT ${limitPlaceholder} OFFSET ${offsetPlaceholder}`, listParams);
+     ${where} ORDER BY r.created_at DESC,r.id DESC LIMIT $${limitPlaceholder} OFFSET $${offsetPlaceholder}`, listParams);
   return { requests: result.rows, pagination: { page, pageSize, total, totalPages } };
 }
 export async function getMerchandiseRequest(user: AuthUser, id: number) {
