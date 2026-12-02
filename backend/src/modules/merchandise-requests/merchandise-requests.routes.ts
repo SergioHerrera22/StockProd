@@ -18,7 +18,7 @@ router.get('/products',requireAnyPerm(['merchandise_requests.use', 'merchandise_
   LIMIT 25`,[pattern,term]);
  res.json({products:result.rows});
 }));
-router.get('/',requireAnyPerm(['merchandise_requests.use', 'merchandise_requests.manage']),asyncH(async(req,res)=>res.json({requests:await listMerchandiseRequests(req.user!,strParam(req.query.status))})));
+router.get('/',requireAnyPerm(['merchandise_requests.use', 'merchandise_requests.manage']),asyncH(async(req,res)=>{const filters={status:strParam(req.query.status),search:strParam(req.query.search),branch:strParam(req.query.branch),page:Number(req.query.page)||1,pageSize:Number(req.query.pageSize)||25};res.json(await listMerchandiseRequests(req.user!,filters));}));
 router.get('/:id',requireAnyPerm(['merchandise_requests.use', 'merchandise_requests.manage']),asyncH(async(req,res)=>res.json({request:await getMerchandiseRequest(req.user!,pathId(req.params.id))})));
 router.post('/',requirePerm('merchandise_requests.use'),idempotent(asyncH(async(req,res)=>{const d=z.object({items:itemsSchema,notes:z.string().max(1000).optional()}).parse(req.body);res.status(201).json(await createMerchandiseRequest(req.user!,d.items,d.notes,req.ip));})));
 router.patch('/:id/items/:itemId/missing-quantity',requirePerm('merchandise_requests.manage'),asyncH(async(req,res)=>{
