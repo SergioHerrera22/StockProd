@@ -50,7 +50,15 @@ export async function getMerchandiseRequest(user: AuthUser, id: number) {
       (i.quantity_requested-COALESCE((SELECT SUM(pi.quantity_prepared) FROM merchandise_request_preparation_items pi WHERE pi.request_item_id=i.id),0))::text AS quantity_to_prepare
       FROM merchandise_request_items i JOIN products p ON p.id=i.product_id
       WHERE i.request_id=$1 ORDER BY p.name`,[id]);
-    return { ...row, items:items.rows };
+    const preparations=await c.query(`SELECT pr.id,pr.prepared_at,u.full_name AS prepared_by_name,
+      COALESCE(json_agg(json_build_object('product_name',p.name,'code',p.code,'quantity_prepared',pi.quantity_prepared,'quantity_missing',pi.quantity_missing) ORDER BY p.name)
+      FILTER (WHERE pi.id IS NOT NULL),'[]'::json) AS items
+      FROM merchandise_request_preparations pr JOIN users u ON u.id=pr.prepared_by
+      LEFT JOIN merchandise_request_preparation_items pi ON pi.preparation_id=pr.id
+      LEFT JOIN merchandise_request_items ri ON ri.id=pi.request_item_id
+      LEFT JOIN products p ON p.id=ri.product_id
+      WHERE pr.request_id=$1 GROUP BY pr.id,u.full_name ORDER BY pr.prepared_at DESC`,[id]);
+    return { ...row, items:items.rows, preparations:preparations.rows };
   });
 }
 export async function createMerchandiseRequest(user: AuthUser, items: RequestItem[], notes?: string, ip?:string) {
@@ -213,10 +221,8 @@ export async function prepareMerchandiseRequest(user: AuthUser, id: number, ip?:
     if (!['PENDIENTE','VISTO','EN_PREPARACION','ENTREGA_PARCIAL'].includes(locked.rows[0].status)) throw ApiError.conflict('El pedido no está disponible para preparar.');
     const items = await c.query<{id:number;quantity_requested:string;quantity_missing:string;remaining:string}>(`
       SELECT i.id,i.quantity_requested,i.quantity_missing,
-        (i.quantity_requested-COALESCE(SUM(pi.quantity_prepared),0))::text AS remaining
-      FROM merchandise_request_items i
-      LEFT JOIN merchandise_request_preparation_items pi ON pi.request_item_id=i.id
-      WHERE i.request_id=$1 GROUP BY i.id FOR UPDATE OF i
+        (i.quantity_requested-COALESCE((SELECT SUM(pi.quantity_prepared) FROM merchandise_request_preparation_items pi WHERE pi.request_item_id=i.id),0))::text AS remaining
+      FROM merchandise_request_items i WHERE i.request_id=$1 ORDER BY i.id FOR UPDATE OF i
     `, [id]);
     if (!items.rows.length) throw ApiError.conflict('El pedido no tiene productos.');
     const batch = await c.query('INSERT INTO merchandise_request_preparations(request_id,prepared_by) VALUES ($1,$2) RETURNING id',[id,user.id]);
