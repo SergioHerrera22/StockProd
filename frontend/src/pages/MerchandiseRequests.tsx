@@ -9,9 +9,9 @@ import { useToast } from '../components/Toast';
 type Req={id:number;number:string;status:string;notes:string|null;created_at:string;destination_name:string;created_by_name:string;item_count:number};
 type ProductOption={id:number;code:string;barcode:string|null;name:string;brand:string|null;unit:string};
 type Item={productId:number;code:string;name:string;quantity:number;unit:string};
-type Detail=Req & {origin_name:string;warehouse_observation:string|null;warehouse_observation_by_name:string|null;warehouse_observation_at:string|null;items:Array<{id:number;product_id:number;quantity_requested:string;quantity_missing:string;code:string;name:string;unit:string}>};
+type Detail=Req & {preparations?:Array<{id:number;prepared_at:string;prepared_by_name:string;items:Array<{product_name:string;code:string;quantity_prepared:string;quantity_missing:string}>}>;origin_name:string;warehouse_observation:string|null;warehouse_observation_by_name:string|null;warehouse_observation_at:string|null;items:Array<{id:number;product_id:number;quantity_requested:string;quantity_missing:string;quantity_prepared:string;quantity_to_prepare:string;code:string;name:string;unit:string}>};
 function displayUnit(unit:string,quantity:string|number){const normalized=unit.trim().toLocaleUpperCase('es-AR');if(normalized==='UNIDAD'||normalized==='UNIDADES')return Number(quantity)===1?'unidad':'unidades';return unit;}
-const stateLabel:Record<string,string>={PENDIENTE:'Pendiente',VISTO:'Visto',EN_PREPARACION:'Preparado',ATENDIDO:'Atendido',RECHAZADO:'Rechazado'};
+const stateLabel:Record<string,string>={PENDIENTE:'Pendiente',VISTO:'Visto',EN_PREPARACION:'Preparado / Por enviar',ENTREGA_PARCIAL:'Entrega parcial',ATENDIDO:'Atendido',RECHAZADO:'Rechazado'};
 export default function MerchandiseRequests(){
  const {user,can}=useAuth(); const toast=useToast();
  const [q,setQ]=useState(''); const [results,setResults]=useState<ProductOption[]>([]); const [selectedProducts,setSelectedProducts]=useState<Record<number,ProductOption>>({}); const [cart,setCart]=useState<Item[]>([]);
@@ -126,25 +126,34 @@ export default function MerchandiseRequests(){
    <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-sm text-slate-500">
     <span>Código: {i.code}</span>
     <span className="font-semibold text-slate-800">Solicitado: {fmtQty(i.quantity_requested)} {displayUnit(i.unit,i.quantity_requested)}</span>
-    <span className="font-semibold text-amber-700">Faltante: {fmtQty(i.quantity_missing ?? '0')} {displayUnit(i.unit,i.quantity_missing ?? '0')}</span>
+    <span className="font-semibold text-emerald-700">Preparado: {fmtQty(i.quantity_prepared ?? '0')} {displayUnit(i.unit,i.quantity_prepared ?? '0')}</span>
+    <span className="font-semibold text-amber-700">Por preparar: {fmtQty(i.quantity_to_prepare ?? i.quantity_requested)} {displayUnit(i.unit,i.quantity_to_prepare ?? i.quantity_requested)}</span>
+    <span className="font-semibold text-orange-700">Faltante para esta tanda: {fmtQty(i.quantity_missing ?? '0')} {displayUnit(i.unit,i.quantity_missing ?? '0')}</span>
    </div>
-   {manager&&['PENDIENTE','VISTO','EN_PREPARACION'].includes(detail.status)&&<div className="mt-3 flex items-end gap-2">
+   {manager&&['PENDIENTE','VISTO','EN_PREPARACION','ENTREGA_PARCIAL'].includes(detail.status)&&<div className="mt-3 flex items-end gap-2">
     <Field label="Cantidad faltante"><Input type="number" min="0" max={i.quantity_requested} step="0.001" value={missingValues[i.id]??'0'} onChange={e=>setMissingValues(old=>({...old,[i.id]:e.target.value}))}/></Field>
     <Button size="sm" variant="secondary" disabled={busy} onClick={()=>void saveMissing(i.id)}>Guardar</Button>
    </div>}
   </div>)}</div>
  </section>
+ {detail.preparations&&detail.preparations.length>0&&<section className="space-y-2 rounded-lg border p-3">
+  <h4 className="font-semibold">Historial de preparación</h4>
+  {detail.preparations.map(batch=><div key={batch.id} className="border-b pb-2 last:border-0">
+   <div className="text-sm font-medium">{fmtDateTime(batch.prepared_at)} · {batch.prepared_by_name}</div>
+   {batch.items.map((item,index)=><div key={index} className="text-sm text-slate-600">{item.product_name} ({item.code}): {fmtQty(item.quantity_prepared)} preparados · {fmtQty(item.quantity_missing)} faltantes en esa tanda</div>)}
+  </div>)}
+ </section>}
  {detail.notes&&<div className="rounded-lg bg-slate-50 p-3 text-sm"><b>Observación de la sucursal</b><p className="mt-1 whitespace-pre-wrap">{detail.notes}</p></div>}
  {detail.warehouse_observation&&<div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm">
   <b>Observación del depósito</b><p className="mt-1 whitespace-pre-wrap">{detail.warehouse_observation}</p>
   <small className="mt-2 block text-slate-500">{detail.warehouse_observation_by_name||'Encargado'}{detail.warehouse_observation_at?' · '+fmtDateTime(detail.warehouse_observation_at):''}</small>
  </div>}
- {manager&&['PENDIENTE','VISTO','EN_PREPARACION'].includes(detail.status)&&<div className="space-y-2 rounded-lg border border-slate-200 p-3">
+ {manager&&['PENDIENTE','VISTO','EN_PREPARACION','ENTREGA_PARCIAL'].includes(detail.status)&&<div className="space-y-2 rounded-lg border border-slate-200 p-3">
   <Field label="Observación del depósito"><Textarea rows={3} maxLength={1000} value={warehouseObservation} onChange={e=>setWarehouseObservation(e.target.value)} placeholder="Agregá una aclaración para este pedido…"/></Field>
   <div className="flex justify-end"><Button size="sm" variant="secondary" disabled={busy} onClick={()=>void saveObservation()}>Guardar observación</Button></div>
  </div>}
 
- {manager&&['PENDIENTE','VISTO','EN_PREPARACION'].includes(detail.status)&&<div className="flex flex-wrap justify-end gap-2">{detail.status==='PENDIENTE'&&<Button variant="secondary" disabled={busy} onClick={()=>void action('/merchandise-requests/'+detail.id+'/seen')}>Marcar visto</Button>}<Button variant="secondary" disabled={busy} onClick={()=>void action('/merchandise-requests/'+detail.id+'/preparing')}>Marcar preparado</Button><Button variant="danger" disabled={busy} onClick={reject}>Rechazar</Button><Button loading={busy} disabled={busy} onClick={()=>void action('/merchandise-requests/'+detail.id+'/attended')}>Marcar atendido</Button></div>}
+ {manager&&['PENDIENTE','VISTO','EN_PREPARACION'].includes(detail.status)&&<div className="flex flex-wrap justify-end gap-2">{detail.status==='PENDIENTE'&&<Button variant="secondary" disabled={busy} onClick={()=>void action('/merchandise-requests/'+detail.id+'/seen')}>Marcar visto</Button>}<Button variant="secondary" disabled={busy} onClick={()=>void action('/merchandise-requests/'+detail.id+'/prepare')}>{detail.status==='ENTREGA_PARCIAL'?'Preparar faltantes':'Confirmar preparación / por enviar'}</Button><Button variant="danger" disabled={busy} onClick={reject}>Rechazar</Button>{detail.status==='EN_PREPARACION'&&<Button loading={busy} disabled={busy} onClick={()=>void action('/merchandise-requests/'+detail.id+'/attended')}>Marcar atendido</Button>}</div>}
  </Card></div>}
  </div>;
 }

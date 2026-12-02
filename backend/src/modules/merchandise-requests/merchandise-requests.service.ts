@@ -45,9 +45,20 @@ export async function getMerchandiseRequest(user: AuthUser, id: number) {
     const manager=hasPermission(user.role,'merchandise_requests.manage',user.permissions);
     if(manager) await assertWarehouseManager(user,c);
     if(!manager && Number(row.destination_location_id)!==Number(user.locationId)) throw ApiError.forbidden();
-    const items=await c.query(`SELECT i.*,p.code,p.barcode,p.name,p.unit FROM merchandise_request_items i
-      JOIN products p ON p.id=i.product_id WHERE i.request_id=$1 ORDER BY p.name`,[id]);
-    return { ...row, items:items.rows };
+    const items=await c.query(`SELECT i.*,p.code,p.barcode,p.name,p.unit,
+      COALESCE((SELECT SUM(pi.quantity_prepared) FROM merchandise_request_preparation_items pi WHERE pi.request_item_id=i.id),0)::text AS quantity_prepared,
+      (i.quantity_requested-COALESCE((SELECT SUM(pi.quantity_prepared) FROM merchandise_request_preparation_items pi WHERE pi.request_item_id=i.id),0))::text AS quantity_to_prepare
+      FROM merchandise_request_items i JOIN products p ON p.id=i.product_id
+      WHERE i.request_id=$1 ORDER BY p.name`,[id]);
+    const preparations=await c.query(`SELECT pr.id,pr.prepared_at,u.full_name AS prepared_by_name,
+      COALESCE(json_agg(json_build_object('product_name',p.name,'code',p.code,'quantity_prepared',pi.quantity_prepared,'quantity_missing',pi.quantity_missing) ORDER BY p.name)
+      FILTER (WHERE pi.id IS NOT NULL),'[]'::json) AS items
+      FROM merchandise_request_preparations pr JOIN users u ON u.id=pr.prepared_by
+      LEFT JOIN merchandise_request_preparation_items pi ON pi.preparation_id=pr.id
+      LEFT JOIN merchandise_request_items ri ON ri.id=pi.request_item_id
+      LEFT JOIN products p ON p.id=ri.product_id
+      WHERE pr.request_id=$1 GROUP BY pr.id,u.full_name ORDER BY pr.prepared_at DESC`,[id]);
+    return { ...row, items:items.rows, preparations:preparations.rows };
   });
 }
 export async function createMerchandiseRequest(user: AuthUser, items: RequestItem[], notes?: string, ip?:string) {
@@ -100,7 +111,7 @@ export async function saveWarehouseObservation(user: AuthUser, id: number, obser
       'SELECT status, warehouse_observation FROM merchandise_requests WHERE id=$1 FOR UPDATE', [id]
     );
     if (!current.rows[0]) throw ApiError.notFound('Pedido no encontrado');
-    if (!['PENDIENTE','VISTO','EN_PREPARACION'].includes(current.rows[0].status)) {
+    if (!['PENDIENTE','VISTO','EN_PREPARACION','ENTREGA_PARCIAL'].includes(current.rows[0].status)) {
       throw ApiError.conflict('No se puede modificar la observación de un pedido resuelto.');
     }
     const clean = observation.trim();
@@ -128,15 +139,15 @@ export async function saveMissingQuantity(user: AuthUser, requestId: number, ite
       'SELECT status FROM merchandise_requests WHERE id=$1 FOR UPDATE', [requestId]
     );
     if (!request.rows[0]) throw ApiError.notFound('Pedido no encontrado');
-    if (!['PENDIENTE','VISTO','EN_PREPARACION'].includes(request.rows[0].status)) {
+    if (!['PENDIENTE','VISTO','EN_PREPARACION','ENTREGA_PARCIAL'].includes(request.rows[0].status)) {
       throw ApiError.conflict('No se puede modificar un pedido resuelto.');
     }
-    const item = await c.query<{quantity_requested:string;quantity_missing:string}>(
-      'SELECT quantity_requested, quantity_missing FROM merchandise_request_items WHERE id=$1 AND request_id=$2 FOR UPDATE',
+    const item = await c.query<{quantity_requested:string;quantity_missing:string;quantity_remaining:string}>(
+      `SELECT i.quantity_requested, i.quantity_missing, i.quantity_requested - COALESCE((SELECT SUM(pi.quantity_prepared) FROM merchandise_request_preparation_items pi WHERE pi.request_item_id=i.id),0) AS quantity_remaining FROM merchandise_request_items i WHERE i.id=$1 AND i.request_id=$2 FOR UPDATE`,
       [itemId, requestId]
     );
     if (!item.rows[0]) throw ApiError.notFound('Producto del pedido no encontrado');
-    if (missingQuantity > Number(item.rows[0].quantity_requested)) {
+    if (missingQuantity > Number(item.rows[0].quantity_remaining)) {
       throw ApiError.badRequest('La cantidad faltante no puede superar la cantidad solicitada.');
     }
     await c.query(
@@ -160,7 +171,15 @@ export async function setMerchandiseRequestStatus(user: AuthUser,id:number,statu
     stage='bloquear pedido';
     const r=await c.query('SELECT id,status FROM merchandise_requests WHERE id=$1 FOR UPDATE',[id]);
     if(!r.rows[0])throw ApiError.notFound('Pedido no encontrado');
-    if(!['PENDIENTE','VISTO','EN_PREPARACION'].includes(r.rows[0].status))throw ApiError.conflict('El pedido ya fue tomado o resuelto.');
+    if(status==='ATENDIDO' && r.rows[0].status!=='EN_PREPARACION') throw ApiError.conflict('Solo se puede marcar atendido un pedido completamente preparado.');
+    if(status==='RECHAZADO' && !['PENDIENTE','VISTO','EN_PREPARACION','ENTREGA_PARCIAL'].includes(r.rows[0].status)) throw ApiError.conflict('El pedido ya fue resuelto.');
+    if(status==='ATENDIDO') {
+      const totals=await c.query(`SELECT COUNT(*) FILTER (WHERE COALESCE(prepared.total,0)<i.quantity_requested)::int AS incomplete
+        FROM merchandise_request_items i LEFT JOIN LATERAL
+        (SELECT SUM(quantity_prepared) AS total FROM merchandise_request_preparation_items WHERE request_item_id=i.id) prepared ON true
+        WHERE i.request_id=$1`,[id]);
+      if(Number(totals.rows[0]?.incomplete)>0) throw ApiError.conflict('No se puede marcar atendido: todavía hay cantidades sin preparar.');
+    }
     if(status==='RECHAZADO'&&(!reason||reason.trim().length<5))throw ApiError.badRequest('Indicá el motivo del rechazo.');
     stage='actualizar estado del pedido';
     // El parámetro $1 es un ENUM en la asignación; tiparlo explícitamente
@@ -192,4 +211,40 @@ export async function setMerchandiseRequestStatus(user: AuthUser,id:number,statu
    logger.error(`No se pudo cambiar el estado del pedido ${id} a ${status}; usuario=${user.id}; etapa=${stage}; code=${e?.code||'N/A'}; constraint=${e?.constraint||'N/A'}; detail=${e?.detail||'N/A'}; error=${e?.message||String(err)}`, err instanceof Error ? err.stack : undefined);
    throw err;
   }
+}
+
+export async function prepareMerchandiseRequest(user: AuthUser, id: number, ip?: string) {
+  await assertWarehouseManager(user);
+  return withTx(async c => {
+    const locked = await c.query<{status:string}>('SELECT status FROM merchandise_requests WHERE id=$1 FOR UPDATE', [id]);
+    if (!locked.rows[0]) throw ApiError.notFound('Pedido no encontrado');
+    if (!['PENDIENTE','VISTO','EN_PREPARACION','ENTREGA_PARCIAL'].includes(locked.rows[0].status)) throw ApiError.conflict('El pedido no está disponible para preparar.');
+    const items = await c.query<{id:number;quantity_requested:string;quantity_missing:string;remaining:string}>(`
+      SELECT i.id,i.quantity_requested,i.quantity_missing,
+        (i.quantity_requested-COALESCE((SELECT SUM(pi.quantity_prepared) FROM merchandise_request_preparation_items pi WHERE pi.request_item_id=i.id),0))::text AS remaining
+      FROM merchandise_request_items i WHERE i.request_id=$1 ORDER BY i.id FOR UPDATE OF i
+    `, [id]);
+    if (!items.rows.length) throw ApiError.conflict('El pedido no tiene productos.');
+    const batch = await c.query('INSERT INTO merchandise_request_preparations(request_id,prepared_by) VALUES ($1,$2) RETURNING id',[id,user.id]);
+    let preparedThisBatch=0, totalRemaining=0;
+    for (const item of items.rows) {
+      const remaining=Number(item.remaining), missing=Number(item.quantity_missing);
+      if (missing<0 || missing>remaining) throw ApiError.conflict('El faltante guardado supera el saldo pendiente. Actualizá las cantidades antes de confirmar.');
+      const quantityPrepared=Number((remaining-missing).toFixed(3));
+      if (quantityPrepared>0) {
+        await c.query('INSERT INTO merchandise_request_preparation_items(preparation_id,request_item_id,quantity_prepared,quantity_missing) VALUES ($1,$2,$3,$4)',[batch.rows[0].id,item.id,quantityPrepared,missing]);
+        preparedThisBatch+=quantityPrepared;
+      }
+      else {
+        await c.query('INSERT INTO merchandise_request_preparation_items(preparation_id,request_item_id,quantity_prepared,quantity_missing) VALUES ($1,$2,0,$3)',[batch.rows[0].id,item.id,missing]);
+      }
+      await c.query('UPDATE merchandise_request_items SET quantity_missing=0 WHERE id=$1',[item.id]);
+      totalRemaining+=missing;
+    }
+    if (preparedThisBatch<=0) throw ApiError.badRequest('No hay cantidades nuevas preparadas para confirmar.');
+    const nextStatus=totalRemaining>0?'ENTREGA_PARCIAL':'EN_PREPARACION';
+    await c.query('UPDATE merchandise_requests SET status=$1::merchandise_request_status,handled_by=$2,handled_at=now(),updated_at=now() WHERE id=$3',[nextStatus,user.id,id]);
+    await writeAudit(c,{userId:user.id,action:'MERCHANDISE_REQUEST_PREPARED',entity:'merchandise_request',entityId:id,details:{preparationId:batch.rows[0].id,preparedThisBatch,remaining:totalRemaining,status:nextStatus},ip});
+    return {ok:true,status:nextStatus,preparationId:batch.rows[0].id,preparedThisBatch,remaining:totalRemaining};
+  });
 }
