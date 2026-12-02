@@ -226,9 +226,13 @@ export async function prepareMerchandiseRequest(user: AuthUser, id: number, ip?:
       if (missing<0 || missing>remaining) throw ApiError.conflict('El faltante guardado supera el saldo pendiente. Actualizá las cantidades antes de confirmar.');
       const quantityPrepared=Number((remaining-missing).toFixed(3));
       if (quantityPrepared>0) {
-        await c.query('INSERT INTO merchandise_request_preparation_items(preparation_id,request_item_id,quantity_prepared) VALUES ($1,$2,$3)',[batch.rows[0].id,item.id,quantityPrepared]);
+        await c.query('INSERT INTO merchandise_request_preparation_items(preparation_id,request_item_id,quantity_prepared,quantity_missing) VALUES ($1,$2,$3,$4)',[batch.rows[0].id,item.id,quantityPrepared,missing]);
         preparedThisBatch+=quantityPrepared;
       }
+      else {
+        await c.query('INSERT INTO merchandise_request_preparation_items(preparation_id,request_item_id,quantity_prepared,quantity_missing) VALUES ($1,$2,0,$3)',[batch.rows[0].id,item.id,missing]);
+      }
+      await c.query('UPDATE merchandise_request_items SET quantity_missing=0 WHERE id=$1',[item.id]);
       totalRemaining+=missing;
     }
     if (preparedThisBatch<=0) throw ApiError.badRequest('No hay cantidades nuevas preparadas para confirmar.');
