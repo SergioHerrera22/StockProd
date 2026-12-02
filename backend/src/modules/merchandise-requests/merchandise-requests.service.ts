@@ -19,12 +19,12 @@ export async function listMerchandiseRequests(user: AuthUser, filters: { status?
   const conditions: string[] = [];
   if (hasPermission(user.role,'merchandise_requests.manage',user.permissions)) await assertWarehouseManager(user);
   const manager = hasPermission(user.role,'merchandise_requests.manage',user.permissions);
-  if (!manager) { params.push(user.locationId); conditions.push(`r.destination_location_id=${params.length}`); }
-  if (filters.status) { params.push(filters.status); conditions.push(`r.status=${params.length}`); }
-  if (filters.branch?.trim() && manager) { params.push(`%${filters.branch.trim()}%`); conditions.push(`dst.name ILIKE ${params.length}`); }
+  if (!manager) { params.push(user.locationId); conditions.push(`r.destination_location_id=$${params.length}`); }
+  if (filters.status) { params.push(filters.status); conditions.push(`r.status=$${params.length}`); }
+  if (filters.branch?.trim() && manager) { params.push(`%${filters.branch.trim()}%`); conditions.push(`dst.name ILIKE $${params.length}`); }
   if (filters.search?.trim()) {
     params.push(`%${filters.search.trim()}%`);
-    conditions.push(`(r.number ILIKE ${params.length} OR u.full_name ILIKE ${params.length} OR u.username ILIKE ${params.length})`);
+    conditions.push(`(r.number ILIKE $${params.length} OR u.full_name ILIKE $${params.length} OR u.username ILIKE $${params.length})`);
   }
   const where = conditions.length ? 'WHERE ' + conditions.join(' AND ') : '';
   const count = await query(`SELECT count(*)::int total FROM merchandise_requests r JOIN locations dst ON dst.id=r.destination_location_id JOIN users u ON u.id=r.created_by ${where}`, params);
