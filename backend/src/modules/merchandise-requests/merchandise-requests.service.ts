@@ -142,7 +142,7 @@ export async function saveMissingQuantity(user: AuthUser, requestId: number, ite
     if (!['PENDIENTE','VISTO','EN_PREPARACION','ENTREGA_PARCIAL'].includes(request.rows[0].status)) {
       throw ApiError.conflict('No se puede modificar un pedido resuelto.');
     }
-    const item = await c.query<{quantity_requested:string;quantity_missing:string}>(
+    const item = await c.query<{quantity_requested:string;quantity_missing:string;quantity_remaining:string}>(
       `SELECT i.quantity_requested, i.quantity_missing, i.quantity_requested - COALESCE((SELECT SUM(pi.quantity_prepared) FROM merchandise_request_preparation_items pi WHERE pi.request_item_id=i.id),0) AS quantity_remaining FROM merchandise_request_items i WHERE i.id=$1 AND i.request_id=$2 FOR UPDATE`,
       [itemId, requestId]
     );
