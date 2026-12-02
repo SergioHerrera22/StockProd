@@ -9,7 +9,7 @@ import { useToast } from '../components/Toast';
 type Req={id:number;number:string;status:string;notes:string|null;created_at:string;destination_name:string;created_by_name:string;item_count:number};
 type ProductOption={id:number;code:string;barcode:string|null;name:string;brand:string|null;unit:string};
 type Item={productId:number;code:string;name:string;quantity:number;unit:string};
-type Detail=Req & {origin_name:string;warehouse_observation:string|null;warehouse_observation_by_name:string|null;warehouse_observation_at:string|null;items:Array<{id:number;product_id:number;quantity_requested:string;quantity_missing:string;quantity_prepared:string;quantity_to_prepare:string;code:string;name:string;unit:string}>};
+type Detail=Req & {preparations?:Array<{id:number;prepared_at:string;prepared_by_name:string;items:Array<{product_name:string;code:string;quantity_prepared:string;quantity_missing:string}>}>;origin_name:string;warehouse_observation:string|null;warehouse_observation_by_name:string|null;warehouse_observation_at:string|null;items:Array<{id:number;product_id:number;quantity_requested:string;quantity_missing:string;quantity_prepared:string;quantity_to_prepare:string;code:string;name:string;unit:string}>};
 function displayUnit(unit:string,quantity:string|number){const normalized=unit.trim().toLocaleUpperCase('es-AR');if(normalized==='UNIDAD'||normalized==='UNIDADES')return Number(quantity)===1?'unidad':'unidades';return unit;}
 const stateLabel:Record<string,string>={PENDIENTE:'Pendiente',VISTO:'Visto',EN_PREPARACION:'Preparado / Por enviar',ENTREGA_PARCIAL:'Entrega parcial',ATENDIDO:'Atendido',RECHAZADO:'Rechazado'};
 export default function MerchandiseRequests(){
@@ -136,6 +136,13 @@ export default function MerchandiseRequests(){
    </div>}
   </div>)}</div>
  </section>
+ {detail.preparations&&detail.preparations.length>0&&<section className="space-y-2 rounded-lg border p-3">
+  <h4 className="font-semibold">Historial de preparación</h4>
+  {detail.preparations.map(batch=><div key={batch.id} className="border-b pb-2 last:border-0">
+   <div className="text-sm font-medium">{fmtDateTime(batch.prepared_at)} · {batch.prepared_by_name}</div>
+   {batch.items.map((item,index)=><div key={index} className="text-sm text-slate-600">{item.product_name} ({item.code}): {fmtQty(item.quantity_prepared)} preparados · {fmtQty(item.quantity_missing)} faltantes en esa tanda</div>)}
+  </div>)}
+ </section>}
  {detail.notes&&<div className="rounded-lg bg-slate-50 p-3 text-sm"><b>Observación de la sucursal</b><p className="mt-1 whitespace-pre-wrap">{detail.notes}</p></div>}
  {detail.warehouse_observation&&<div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm">
   <b>Observación del depósito</b><p className="mt-1 whitespace-pre-wrap">{detail.warehouse_observation}</p>
