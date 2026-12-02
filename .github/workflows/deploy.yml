@@ -219,11 +219,26 @@ jobs:
           path: frontend/dist/
 
       - name: Prepare frontend for deployment
+        id: prepare_frontend
         run: |
+          set -euo pipefail
+          test -s frontend/dist/index.html
+          test -d frontend/dist/assets
+
+          # Build a clean deployment directory; never retain hashed assets from an older build.
+          rm -rf public
           mkdir -p public
           cp -a frontend/dist/. public/
-          test -f public/index.html
+
+          test -s public/index.html
           test -d public/assets
+          cmp -s frontend/dist/index.html public/index.html
+
+          INDEX_SHA256="$(sha256sum public/index.html | cut -d ' ' -f1)"
+          echo "index_sha256=$INDEX_SHA256" >> "$GITHUB_OUTPUT"
+          echo "Frontend index SHA256: $INDEX_SHA256"
+          echo "Frontend assets:"
+          find public/assets -maxdepth 1 -type f -printf '%f\n' | sort
 
       - name: Download package files
         uses: actions/download-artifact@v4
@@ -268,6 +283,30 @@ jobs:
           overwrite: true
           timeout: 2m
           command_timeout: 10m
+
+      - name: Verify frontend deployed on Hostinger
+        uses: appleboy/ssh-action@v1.0.3
+        env:
+          EXPECTED_INDEX_SHA256: ${{ steps.prepare_frontend.outputs.index_sha256 }}
+        with:
+          host: ${{ secrets.HOSTINGER_SSH_HOST }}
+          username: ${{ secrets.HOSTINGER_SSH_USER }}
+          key: ${{ secrets.HOSTINGER_SSH_KEY }}
+          port: ${{ secrets.HOSTINGER_SSH_PORT }}
+          script_stop: true
+          envs: EXPECTED_INDEX_SHA256
+          script: |
+            set -eu
+            REMOTE_INDEX="/home/u843286633/domains/stock.roblespinturerias.com/hbuilds/current/nodejs/public/index.html"
+            test -s "$REMOTE_INDEX"
+            ACTUAL_INDEX_SHA256="$(sha256sum "$REMOTE_INDEX" | cut -d ' ' -f1)"
+            echo "Frontend index remoto SHA256: $ACTUAL_INDEX_SHA256"
+            echo "Frontend index esperado SHA256: $EXPECTED_INDEX_SHA256"
+            if [ "$ACTUAL_INDEX_SHA256" != "$EXPECTED_INDEX_SHA256" ]; then
+              echo "ERROR: Hostinger no tiene el index.html del build actual."
+              exit 1
+            fi
+            echo "Frontend verificado: el index.html remoto coincide con el build."
 
       - name: Run database migrations on Hostinger (via SSH)
         if: ${{ env.HOSTINGER_SSH_HOST != '' }}
