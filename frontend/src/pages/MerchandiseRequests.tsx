@@ -11,7 +11,7 @@ type ProductOption={id:number;code:string;barcode:string|null;name:string;brand:
 type Item={productId:number;code:string;name:string;quantity:number;unit:string};
 type Detail=Req & {origin_name:string;warehouse_observation:string|null;warehouse_observation_by_name:string|null;warehouse_observation_at:string|null;items:Array<{id:number;product_id:number;quantity_requested:string;quantity_missing:string;code:string;name:string;unit:string}>};
 function displayUnit(unit:string,quantity:string|number){const normalized=unit.trim().toLocaleUpperCase('es-AR');if(normalized==='UNIDAD'||normalized==='UNIDADES')return Number(quantity)===1?'unidad':'unidades';return unit;}
-const stateLabel:Record<string,string>={PENDIENTE:'Pendiente',VISTO:'Visto',EN_PREPARACION:'Preparado',ATENDIDO:'Atendido',RECHAZADO:'Rechazado'};
+const stateLabel:Record<string,string>={PENDIENTE:'Pendiente',VISTO:'Visto',EN_PREPARACION:'Preparado / Por enviar',ENTREGA_PARCIAL:'Entrega parcial',ATENDIDO:'Atendido',RECHAZADO:'Rechazado'};
 export default function MerchandiseRequests(){
  const {user,can}=useAuth(); const toast=useToast();
  const [q,setQ]=useState(''); const [results,setResults]=useState<ProductOption[]>([]); const [selectedProducts,setSelectedProducts]=useState<Record<number,ProductOption>>({}); const [cart,setCart]=useState<Item[]>([]);
@@ -128,7 +128,7 @@ export default function MerchandiseRequests(){
     <span className="font-semibold text-slate-800">Solicitado: {fmtQty(i.quantity_requested)} {displayUnit(i.unit,i.quantity_requested)}</span>
     <span className="font-semibold text-amber-700">Faltante: {fmtQty(i.quantity_missing ?? '0')} {displayUnit(i.unit,i.quantity_missing ?? '0')}</span>
    </div>
-   {manager&&['PENDIENTE','VISTO','EN_PREPARACION'].includes(detail.status)&&<div className="mt-3 flex items-end gap-2">
+   {manager&&['PENDIENTE','VISTO','EN_PREPARACION','ENTREGA_PARCIAL'].includes(detail.status)&&<div className="mt-3 flex items-end gap-2">
     <Field label="Cantidad faltante"><Input type="number" min="0" max={i.quantity_requested} step="0.001" value={missingValues[i.id]??'0'} onChange={e=>setMissingValues(old=>({...old,[i.id]:e.target.value}))}/></Field>
     <Button size="sm" variant="secondary" disabled={busy} onClick={()=>void saveMissing(i.id)}>Guardar</Button>
    </div>}
@@ -144,7 +144,7 @@ export default function MerchandiseRequests(){
   <div className="flex justify-end"><Button size="sm" variant="secondary" disabled={busy} onClick={()=>void saveObservation()}>Guardar observación</Button></div>
  </div>}
 
- {manager&&['PENDIENTE','VISTO','EN_PREPARACION'].includes(detail.status)&&<div className="flex flex-wrap justify-end gap-2">{detail.status==='PENDIENTE'&&<Button variant="secondary" disabled={busy} onClick={()=>void action('/merchandise-requests/'+detail.id+'/seen')}>Marcar visto</Button>}<Button variant="secondary" disabled={busy} onClick={()=>void action('/merchandise-requests/'+detail.id+'/preparing')}>Marcar preparado</Button><Button variant="danger" disabled={busy} onClick={reject}>Rechazar</Button><Button loading={busy} disabled={busy} onClick={()=>void action('/merchandise-requests/'+detail.id+'/attended')}>Marcar atendido</Button></div>}
+ {manager&&['PENDIENTE','VISTO','EN_PREPARACION'].includes(detail.status)&&<div className="flex flex-wrap justify-end gap-2">{detail.status==='PENDIENTE'&&<Button variant="secondary" disabled={busy} onClick={()=>void action('/merchandise-requests/'+detail.id+'/seen')}>Marcar visto</Button>}<Button variant="secondary" disabled={busy} onClick={()=>void action('/merchandise-requests/'+detail.id+'/prepare')}>{detail.status==='ENTREGA_PARCIAL'?'Preparar faltantes':'Confirmar preparación / por enviar'}</Button><Button variant="danger" disabled={busy} onClick={reject}>Rechazar</Button>{detail.status==='EN_PREPARACION'&&<Button loading={busy} disabled={busy} onClick={()=>void action('/merchandise-requests/'+detail.id+'/attended')}>Marcar atendido</Button>}</div>}
  </Card></div>}
  </div>;
 }
