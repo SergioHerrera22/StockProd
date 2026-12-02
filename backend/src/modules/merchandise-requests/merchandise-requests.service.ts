@@ -74,7 +74,7 @@ export async function createMerchandiseRequest(user: AuthUser, items: RequestIte
       throw ApiError.badRequest('La cantidad acumulada supera la precisión permitida.');
     merged.set(it.productId,total);
   }
-  if(!merged.size) throw ApiError.badRequest('Agregá al menos un producto.');
+  if(merged.size<2) throw ApiError.badRequest('El pedido debe incluir al menos 2 artículos diferentes. Agregá otro producto.');
   return withTx(async c=>{
     const origin=await centralWarehouseId(c);
     if(origin===user.locationId) throw ApiError.badRequest('El pedido debe realizarse desde una sucursal.');
