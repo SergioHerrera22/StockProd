@@ -34,6 +34,8 @@ export async function listMerchandiseRequests(user: AuthUser, filters: { status?
   const page = Math.min(totalPages, Math.max(1, Number(filters.page) || 1));
   const offset = (page - 1) * pageSize;
   const listParams = [...params, pageSize, offset];
+  const limitPlaceholder = params.length + 1;
+  const offsetPlaceholder = params.length + 2;
   const result = await query(
     `SELECT r.id,r.number,r.status,r.notes,r.created_at,r.destination_location_id,
       dst.name destination_name,u.full_name created_by_name,u.username,
