@@ -173,7 +173,7 @@ function writePrintableReport(
 <title>${escapeReportHtml(report.title)}</title>
 <style>
 *{box-sizing:border-box}html,body{margin:0;padding:0;background:#fff;color:#1e293b;font:10px Arial,sans-serif}
-#report-pdf{width:277mm;max-width:100%;padding:8mm;margin:0 auto;background:#fff}
+#report-pdf{width:${orientation === 'landscape' ? '277mm' : '190mm'};max-width:100%;padding:8mm;margin:0 auto;background:#fff}
 h1{font-size:18px;margin:0 0 5px}p{color:#64748b;margin:0}.meta{font-size:10px;color:#64748b;margin:7px 0 14px}
 table{width:100%;border-collapse:collapse;table-layout:auto;font-size:9px}
 thead{display:table-header-group}th,td{padding:6px 5px;border-bottom:1px solid #e2e8f0;text-align:left;vertical-align:top;overflow-wrap:anywhere}
