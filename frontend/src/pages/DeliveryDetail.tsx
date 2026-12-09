@@ -1,3 +1,4 @@
+import { openPrintPdf } from '../lib/printPdf';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
@@ -236,7 +237,7 @@ export default function DeliveryDetail() {
       <div className="no-print mb-4 flex items-center justify-between">
         <Button variant="secondary" onClick={() => navigate('/entregas')}>← Volver</Button>
         <div className="flex gap-2">
-          <Button variant="secondary" onClick={() => window.print()}>🖨 Imprimir comprobante</Button>
+          <Button variant="secondary" onClick={() => void openPrintPdf('robles-comprobante-entrega')}>🖨 Imprimir comprobante</Button>
           {delivery.status === 'BORRADOR' && can('deliveries.write') && (
             <Button variant="secondary" onClick={() => navigate('/entregas/' + delivery.id + '/editar')}>✏️ Editar borrador</Button>
           )}

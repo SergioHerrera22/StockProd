@@ -1,3 +1,4 @@
+import { openPrintPdf } from '../lib/printPdf';
 import { useCallback, useEffect, useState } from 'react';
 import { api, qs, getDrivers } from '../lib/api';
 import { fmtDateTime, fmtQty } from '../lib/format';
@@ -398,7 +399,7 @@ export default function Transfers() {
       >
         {detail && (
           <div className="print-area">
-            <div className="no-print mb-3 flex justify-end"><Button variant="secondary" onClick={() => window.print()}>🖨 Imprimir detalle</Button></div>
+            <div className="no-print mb-3 flex justify-end"><Button variant="secondary" onClick={() => void openPrintPdf('robles-transferencia')}>🖨 Imprimir detalle</Button></div>
             <h2 className="hidden text-lg font-bold print:block">ROBLES PINTURERÍAS · Detalle de transferencia</h2>
             <div className="mb-3 grid grid-cols-2 gap-2 text-sm">
               <div><span className="text-slate-400">Origen:</span> {detail.origin_name}</div>

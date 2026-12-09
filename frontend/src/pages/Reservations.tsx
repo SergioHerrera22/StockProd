@@ -1,3 +1,4 @@
+import { openPrintPdf } from '../lib/printPdf';
 import { useCallback, useEffect, useState } from 'react';
 import { api, listPendingDeliveries, scanPendingDelivery, confirmPendingDeliveryPickup, cancelPendingDeliveryOrder } from '../lib/api';
 import type { PendingDelivery, PendingDeliveryStatus, PendingDeliveryItem, ScanPendingDeliveryResult } from '../types';
@@ -608,7 +609,7 @@ export default function ReservationsPage() {
 
             <div className="mt-3 flex justify-end gap-3 no-print">
               <button className="btn btn-secondary" onClick={() => setPrintOrder(null)}>Cerrar</button>
-              <button className="btn btn-success" onClick={() => window.print()}>🖨 Imprimir</button>
+              <button className="btn btn-success" onClick={() => void openPrintPdf('robles-nota-retiro')}>🖨 Imprimir</button>
             </div>
           </div>
         </div>
