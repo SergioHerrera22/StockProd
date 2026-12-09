@@ -167,23 +167,44 @@ function writePrintableReport(
         return `<tr>${cells.map((cell) => `<td>${escapeReportHtml(cell)}</td>`).join('')}</tr>`;
       }).join('')
     : `<tr><td colspan="${headers.length}" class="empty">Sin datos para los filtros elegidos</td></tr>`;
+  const orientation = headers.length > 6 ? 'landscape' : 'portrait';
   const html = `<!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeReportHtml(report.title)}</title>
 <style>
-*{box-sizing:border-box}body{font:14px Arial,sans-serif;color:#1e293b;margin:28px}
-header{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;margin-bottom:20px}
-h1{font-size:21px;margin:0 0 6px}p{color:#64748b;margin:0}.meta{font-size:12px;color:#64748b;margin-top:8px}
-button{border:0;border-radius:7px;background:#155e9a;color:white;padding:10px 16px;font-weight:600;cursor:pointer}
-table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:9px 8px;border-bottom:1px solid #e2e8f0;text-align:left}
-th{background:#f1f5f9;color:#475569;font-size:11px;text-transform:uppercase;letter-spacing:.04em}
-tr{break-inside:avoid}.empty{text-align:center;padding:30px;color:#64748b}
-@media print{body{margin:12mm}button{display:none}header{margin-bottom:12px}}
+*{box-sizing:border-box}html,body{margin:0;padding:0;background:#fff;color:#1e293b;font:10px Arial,sans-serif}
+#report-pdf{width:277mm;max-width:100%;padding:8mm;margin:0 auto;background:#fff}
+h1{font-size:18px;margin:0 0 5px}p{color:#64748b;margin:0}.meta{font-size:10px;color:#64748b;margin:7px 0 14px}
+table{width:100%;border-collapse:collapse;table-layout:auto;font-size:9px}
+thead{display:table-header-group}th,td{padding:6px 5px;border-bottom:1px solid #e2e8f0;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+th{background:#f1f5f9;color:#475569;font-size:8px;text-transform:uppercase;letter-spacing:.03em}
+tr{break-inside:avoid;page-break-inside:avoid}.empty{text-align:center;padding:30px;color:#64748b}
 </style></head><body>
-<header><div><h1>${escapeReportHtml(report.title)}</h1><p>${escapeReportHtml(report.desc)}</p>
-<div class="meta">Filtros: ${escapeReportHtml(filterSummary || 'Sin filtros')}<br>Generado: ${escapeReportHtml(new Date().toLocaleString('es-AR',{hourCycle:'h23'}))} · Registros: ${rows.length}</div></div>
-<button onclick="window.print()">Imprimir reporte</button></header>
+<main id="report-pdf">
+<header><h1>ROBLES PINTURERÍAS · ${escapeReportHtml(report.title)}</h1><p>${escapeReportHtml(report.desc)}</p>
+<div class="meta">Filtros: ${escapeReportHtml(filterSummary || 'Sin filtros')}<br>Generado: ${escapeReportHtml(new Date().toLocaleString('es-AR',{hourCycle:'h23'}))} · Registros: ${rows.length}</div></header>
 <table><thead><tr>${headers.map((h)=>`<th>${escapeReportHtml(h)}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.3/html2pdf.bundle.min.js"></script>
+<script>
+window.addEventListener('load',async function(){
+  try{
+    if(typeof window.html2pdf!=='function')throw new Error('No se pudo cargar el generador PDF.');
+    const blob=await window.html2pdf().set({
+      margin:[8,8,10,8],image:{type:'jpeg',quality:.96},
+      html2canvas:{scale:1.5,useCORS:true,backgroundColor:'#fff',logging:false,windowWidth:Math.max(document.querySelector('#report-pdf').scrollWidth,794)},
+      jsPDF:{unit:'mm',format:'a4',orientation:'${orientation}',compress:true},
+      pagebreak:{mode:['css','legacy'],avoid:['tr','thead']}
+    }).from(document.querySelector('#report-pdf')).outputPdf('blob');
+    if(!(blob instanceof Blob)||blob.size<500)throw new Error('El PDF generado está vacío.');
+    const url=URL.createObjectURL(blob);
+    window.location.replace(url);
+    window.addEventListener('pagehide',()=>URL.revokeObjectURL(url),{once:true});
+  }catch(error){
+    document.body.innerHTML='<main style="font:14px Arial;padding:32px;color:#991b1b"><h2>No se pudo generar el PDF</h2><p>'+String(error&&error.message||error)+'</p><p>Volvé a StockProd e intentá nuevamente.</p></main>';
+  }
+});
+</script>
 </body></html>`;
   target.document.open();
   target.document.write(html);
