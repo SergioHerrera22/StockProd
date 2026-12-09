@@ -19,6 +19,8 @@ export default function MerchandiseRequests(){
  const [busy,setBusy]=useState(false); const [warehouseObservation,setWarehouseObservation]=useState(''); const [missingValues,setMissingValues]=useState<Record<number,string>>({});
  const [requestSearch,setRequestSearch]=useState(''); const [appliedSearch,setAppliedSearch]=useState(''); const [branchFilter,setBranchFilter]=useState(''); const [statusFilter,setStatusFilter]=useState(''); const [page,setPage]=useState(1); const [pagination,setPagination]=useState({page:1,pageSize:25,total:0,totalPages:1});
  const manager=can('merchandise_requests.manage');
+ const totalUnits=cart.reduce((total,item)=>total+item.quantity,0);
+ const hasMinimumUnits=totalUnits>=3;
  useEffect(()=>{const timer=window.setTimeout(()=>{setAppliedSearch(requestSearch.trim());setPage(1);},250);return ()=>window.clearTimeout(timer);},[requestSearch]);
  const load=useCallback(async()=>{try{const r=await api<{requests:Req[];pagination:{page:number;pageSize:number;total:number;totalPages:number}}>(`/merchandise-requests${qs({search:appliedSearch,branch:branchFilter,status:statusFilter,page,pageSize:25})}`);setRows(r.requests);setPagination(r.pagination);}catch(e){toast.error((e as Error).message);}},[appliedSearch,branchFilter,statusFilter,page,toast]);
  useEffect(()=>{void load();},[load]);
@@ -32,7 +34,7 @@ export default function MerchandiseRequests(){
  async function addByCode(code:string){const term=code.trim();setQ(term);const products=await search(term);const normalized=(value:string)=>/^\d+$/.test(value)?value.replace(/^0+(?=\d)/,''):value.toLocaleLowerCase();const exact=products.filter(p=>p.code.toLocaleLowerCase()===term.toLocaleLowerCase()||(p.barcode||'').toLocaleLowerCase()===term.toLocaleLowerCase());if(exact.length===1){add(exact[0]);return;}if(exact.length>1)return;const normalizedMatches=products.filter(p=>normalized(p.code)===normalized(term)||(p.barcode&&normalized(p.barcode)===normalized(term)));if(normalizedMatches.length===1)add(normalizedMatches[0]);}
  function add(p:ProductOption){setCart(old=>old.some(x=>x.productId===p.id)?old:[...old,{productId:p.id,code:p.code,name:p.name,quantity:1,unit:p.unit}]);setResults([]);setQ('');}
  function addSelected(){const products=Object.values(selectedProducts);if(!products.length)return;setCart(old=>{const next=[...old];for(const p of products)if(!next.some(x=>x.productId===p.id))next.push({productId:p.id,code:p.code,name:p.name,quantity:1,unit:p.unit});return next;});setSelectedProducts({});setResults([]);setQ('');}
- async function submit(){if(cart.length<2){toast.error('El pedido debe incluir al menos 2 artículos diferentes.');return;}if(cart.reduce((total,item)=>total+item.quantity,0)<3){toast.error('El pedido debe sumar al menos 3 unidades en total.');return;}for(const x of cart)if(!Number.isFinite(x.quantity)||x.quantity<=0||Math.abs(x.quantity*1000-Math.round(x.quantity*1000))>1e-7){toast.error('Ingresá una cantidad mayor a cero, con hasta 3 decimales.');return;}setBusy(true);try{const r=await api<{number:string}>('/merchandise-requests',{method:'POST',body:{items:cart.map(x=>({productId:x.productId,quantity:x.quantity})),notes}});toast.success(`Pedido ${r.number} enviado`);setCart([]);setNotes('');void load();}catch(e){toast.error((e as Error).message);}finally{setBusy(false);}}
+ async function submit(){if(cart.length<2){toast.error('Agregá al menos 2 productos diferentes para armar el pedido.');return;}if(!hasMinimumUnits){toast.error(`Al pedido le faltan ${fmtQty(3-totalUnits)} unidades para llegar al mínimo de 3.`);return;}for(const x of cart)if(!Number.isFinite(x.quantity)||x.quantity<=0||Math.abs(x.quantity*1000-Math.round(x.quantity*1000))>1e-7){toast.error('Cada producto debe tener una cantidad mayor a cero y admite hasta 3 decimales.');return;}setBusy(true);try{const r=await api<{number:string}>('/merchandise-requests',{method:'POST',body:{items:cart.map(x=>({productId:x.productId,quantity:x.quantity})),notes}});toast.success(`Pedido ${r.number} enviado`);setCart([]);setNotes('');void load();}catch(e){toast.error((e as Error).message);}finally{setBusy(false);}}
  async function openDetail(r:Req){try{const d=await api<{request:Detail}>(`/merchandise-requests/${r.id}`);setDetail(d.request);setWarehouseObservation(d.request.warehouse_observation||'');setMissingValues(Object.fromEntries(d.request.items.map(i=>[i.id,String(i.quantity_missing??0)])));}catch(e){toast.error((e as Error).message);}}
  async function saveMissing(itemId:number){
   if(!detail)return;
@@ -70,8 +72,10 @@ export default function MerchandiseRequests(){
    {results.length>0&&<div className="max-h-64 divide-y overflow-y-auto rounded-lg border">{results.map(p=><label key={p.id} className="flex w-full cursor-pointer items-center justify-between gap-3 p-3 text-left hover:bg-slate-50"><span><b>{p.name}</b><small className="block text-slate-500">{p.code}{p.brand?' · '+p.brand:''}</small></span><input type="checkbox" checked={Boolean(selectedProducts[p.id])} onChange={e=>setSelectedProducts(old=>{const next={...old};if(e.target.checked)next[p.id]=p;else delete next[p.id];return next;})}/></label>)}</div>}
    {Object.keys(selectedProducts).length>0&&<div className="flex items-center justify-between"><small className="text-slate-500">{Object.keys(selectedProducts).length} producto(s) seleccionados</small><Button size="sm" onClick={addSelected}>Agregar seleccionados</Button></div>}
   <h3 className="font-semibold">Productos del pedido ({cart.length})</h3>
-  <p className="text-xs text-slate-500">Mínimo 2 artículos diferentes y 3 unidades en total. Podés distribuir las unidades entre los productos.</p>
-  <p className="text-sm font-medium">Unidades totales: {fmtQty(cart.reduce((total,item)=>total+item.quantity,0))} / 3 mínimas</p>
+  <p className="text-xs text-slate-500">El pedido requiere al menos 2 productos diferentes y 3 unidades en total. Podés repartir las unidades entre los productos.</p>
+  <p className="text-sm font-medium">Unidades del pedido: {fmtQty(totalUnits)} de 3 mínimas</p>
+  {cart.length>=2&&!hasMinimumUnits&&<p role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">Todavía no podés enviar el pedido: agregá {fmtQty(3-totalUnits)} {3-totalUnits===1?'unidad más':'unidades más'} para alcanzar el mínimo de 3.</p>}
+  {cart.length>=2&&hasMinimumUnits&&<p className="rounded-lg bg-emerald-50 p-2 text-sm text-emerald-800">Cantidad mínima cumplida. Ya podés enviar el pedido.</p>}
   {cart.length === 0 ? (
     <p className="rounded-lg bg-slate-50 p-5 text-center text-sm text-slate-500">
       Escaneá o buscá al menos 2 productos diferentes para completar el pedido.
@@ -117,7 +121,7 @@ export default function MerchandiseRequests(){
     </div>
   )}
   <Field label="Observaciones (opcional)"><Textarea rows={2} value={notes} onChange={e=>setNotes(e.target.value)} placeholder="Aclaraciones para el depósito…"/></Field>
-  <Button className="w-full" disabled={cart.length<2||cart.reduce((total,item)=>total+item.quantity,0)<3||busy} loading={busy} onClick={()=>void submit()}>Enviar pedido al Depósito Central</Button>
+  <Button className="w-full" disabled={cart.length<2||!hasMinimumUnits||busy} loading={busy} onClick={()=>void submit()}>Enviar pedido al Depósito Central</Button>
  </Card>}
  <Card className="space-y-3 p-3"><div className="flex items-center justify-between gap-2"><h3 className="font-semibold">{manager?'Todos los pedidos':'Mis pedidos'}</h3><Button size="sm" variant="secondary" onClick={()=>void load()}>Actualizar</Button></div>
  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
