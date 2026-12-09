@@ -46,47 +46,149 @@ body {
   .scan-frame::after { animation: none; top: 50%; }
 }
 
-/* Impresión de comprobantes: mantener el contenido en flujo normal
-   para que el navegador pueda fragmentarlo en varias páginas. */
+/*
+ * Impresión:
+ * - se imprime exclusivamente el comprobante/listado marcado como .print-area;
+ * - se eliminan límites de alto, scroll y posicionamiento de modales;
+ * - las tablas repiten encabezados y no parten filas entre páginas;
+ * - el contenido largo puede continuar naturalmente en páginas siguientes.
+ */
 @media print {
-  @page { margin: 12mm; }
-  html, body, #root { height: auto !important; min-height: 0 !important; }
-  body { @apply bg-white; }
-  body * { visibility: hidden !important; }
-  .print-area, .print-area * { visibility: visible !important; }
+  @page {
+    size: A4 portrait;
+    margin: 10mm;
+  }
+
+  html, body, #root {
+    width: auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+
+  body {
+    background: #fff !important;
+    color: #111827 !important;
+    font-size: 10pt !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  .print-area,
+  .print-area * {
+    visibility: visible !important;
+  }
+
   .print-overlay {
     position: static !important;
-    display: block !important;
     inset: auto !important;
-    min-height: 0 !important;
+    display: block !important;
+    width: auto !important;
     height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
     overflow: visible !important;
     padding: 0 !important;
+    margin: 0 !important;
     background: transparent !important;
+    transform: none !important;
   }
+
   .print-area {
     position: static !important;
     inset: auto !important;
     display: block !important;
     width: 100% !important;
     max-width: none !important;
-    max-height: none !important;
+    min-width: 0 !important;
     height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
     overflow: visible !important;
     margin: 0 !important;
     padding: 0 !important;
-    box-shadow: none !important;
     border: 0 !important;
-    background: white !important;
-    z-index: auto !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #fff !important;
+    transform: none !important;
+    break-inside: auto !important;
+    page-break-inside: auto !important;
   }
-  .print-area, .print-area * {
+
+  .print-area,
+  .print-area * {
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
-  .no-print { display: none !important; }
+
+  .no-print {
+    display: none !important;
+    visibility: hidden !important;
+  }
+
+  .print-area table {
+    width: 100% !important;
+    max-width: 100% !important;
+    border-collapse: collapse !important;
+    table-layout: auto;
+    overflow: visible !important;
+  }
+
+  .print-area thead {
+    display: table-header-group !important;
+  }
+
+  .print-area tfoot {
+    display: table-footer-group !important;
+  }
+
+  .print-area tr {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .print-area th,
+  .print-area td {
+    white-space: normal !important;
+    overflow-wrap: anywhere !important;
+    word-break: normal !important;
+    vertical-align: top !important;
+  }
+
+  .print-area img,
+  .print-area svg,
+  .print-area canvas {
+    max-width: 100% !important;
+  }
+
   .print-item {
     break-inside: avoid !important;
     page-break-inside: avoid !important;
+  }
+
+  /* No imprimir fondos, alturas ni contenedores de la aplicación. */
+  .print-area .overflow-auto,
+  .print-area .overflow-y-auto,
+  .print-area .overflow-hidden {
+    overflow: visible !important;
+    max-height: none !important;
+    height: auto !important;
+  }
+
+  .print-area .flex,
+  .print-area .grid {
+    min-width: 0 !important;
+  }
+
+  a {
+    color: inherit !important;
+    text-decoration: none !important;
   }
 }
