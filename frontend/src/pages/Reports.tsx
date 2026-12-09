@@ -193,12 +193,17 @@ tr{break-inside:avoid;page-break-inside:avoid}.empty{text-align:center;padding:3
 }
 </style>
 <script>
-window.addEventListener('load', function () {
-  window.setTimeout(function () {
-    window.focus();
-    window.print();
-  }, 250);
-});
+var reportPrintStarted = false;
+function printReportWhenReady() {
+  if (reportPrintStarted) return;
+  reportPrintStarted = true;
+  window.focus();
+  window.print();
+}
+window.addEventListener('load', printReportWhenReady, { once: true });
+if (document.readyState === 'complete') {
+  window.setTimeout(printReportWhenReady, 250);
+}
 </script>
 <script>
 window.addEventListener('load',async function(){
