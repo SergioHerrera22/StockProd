@@ -67,26 +67,17 @@ body { color: #0f172a; }
   if (root) root.appendChild(clone);
   printWindow.document.close();
 
-  const printWhenReady = async () => {
-    try {
-      await Promise.all(Array.from(printWindow.document.images).map((image) => {
-        if (image.complete) return Promise.resolve();
-        return new Promise<void>((resolve) => {
-          image.addEventListener('load', () => resolve(), { once: true });
-          image.addEventListener('error', () => resolve(), { once: true });
-        });
-      }));
-      if ('fonts' in printWindow.document) await printWindow.document.fonts.ready;
-    } catch {
-      // Una imagen o fuente externa fallida no debe impedir abrir la impresión.
-    }
+  let printStarted = false;
+  const printWhenReady = () => {
+    if (printStarted) return;
+    printStarted = true;
     printWindow.focus();
     printWindow.print();
   };
 
-  printWindow.addEventListener('load', () => { void printWhenReady(); }, { once: true });
+  printWindow.addEventListener('load', printWhenReady, { once: true });
   if (printWindow.document.readyState === 'complete') {
-    window.setTimeout(() => { void printWhenReady(); }, 250);
+    window.setTimeout(printWhenReady, 250);
   }
 }
 
