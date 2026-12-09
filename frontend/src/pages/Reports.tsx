@@ -199,7 +199,7 @@ window.addEventListener('load',async function(){
     if(!(blob instanceof Blob)||blob.size<500)throw new Error('El PDF generado está vacío.');
     const url=URL.createObjectURL(blob);
     window.location.replace(url);
-    window.addEventListener('pagehide',()=>URL.revokeObjectURL(url),{once:true});
+
   }catch(error){
     document.body.innerHTML='<main style="font:14px Arial;padding:32px;color:#991b1b"><h2>No se pudo generar el PDF</h2><p>'+String(error&&error.message||error)+'</p><p>Volvé a StockProd e intentá nuevamente.</p></main>';
   }
