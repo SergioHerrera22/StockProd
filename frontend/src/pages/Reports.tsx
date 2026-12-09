@@ -185,7 +185,21 @@ tr{break-inside:avoid;page-break-inside:avoid}.empty{text-align:center;padding:3
 <div class="meta">Filtros: ${escapeReportHtml(filterSummary || 'Sin filtros')}<br>Generado: ${escapeReportHtml(new Date().toLocaleString('es-AR',{hourCycle:'h23'}))} · Registros: ${rows.length}</div></header>
 <table><thead><tr>${headers.map((h)=>`<th>${escapeReportHtml(h)}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table>
 </main>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.3/html2pdf.bundle.min.js"></script>
+<style>
+@page { size: A4 ${orientation}; margin: 8mm; }
+@media print {
+  html,body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  tr { break-inside: avoid; page-break-inside: avoid; }
+}
+</style>
+<script>
+window.addEventListener('load', function () {
+  window.setTimeout(function () {
+    window.focus();
+    window.print();
+  }, 250);
+});
+</script>
 <script>
 window.addEventListener('load',async function(){
   try{
