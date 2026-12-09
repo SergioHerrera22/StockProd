@@ -1,152 +1,97 @@
-type Html2PdfWorker = {
-  set(options: Record<string, unknown>): Html2PdfWorker;
-  from(element: HTMLElement): Html2PdfWorker;
-  outputPdf(type: 'blob'): Promise<Blob>;
-};
-
-type Html2PdfFactory = () => Html2PdfWorker;
-
-declare global {
-  interface Window {
-    html2pdf?: Html2PdfFactory;
-  }
-}
-
-let libraryPromise: Promise<Html2PdfFactory> | null = null;
-
-function loadHtml2Pdf(): Promise<Html2PdfFactory> {
-  if (window.html2pdf) return Promise.resolve(window.html2pdf);
-  if (libraryPromise) return libraryPromise;
-
-  libraryPromise = new Promise((resolve, reject) => {
-    const existing = document.querySelector<HTMLScriptElement>('script[data-html2pdf]');
-    const script = existing ?? document.createElement('script');
-    const fail = () => {
-      libraryPromise = null;
-      reject(new Error('No se pudo cargar el generador PDF. Revisá la conexión e intentá nuevamente.'));
-    };
-    script.addEventListener('load', () => {
-      if (window.html2pdf) resolve(window.html2pdf);
-      else fail();
-    }, { once: true });
-    script.addEventListener('error', () => { script.remove(); fail(); }, { once: true });
-    if (!existing) {
-      script.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.3/html2pdf.bundle.min.js';
-      script.async = true;
-      script.dataset.html2pdf = 'true';
-      document.head.appendChild(script);
-    }
-  });
-
-  return libraryPromise;
-}
-
 /**
- * Convierte exclusivamente el bloque .print-area en un PDF real y lo abre
- * en una pestaña nueva. No utiliza window.print() ni imprime la interfaz.
+ * Abre el contenido imprimible en una pestaña independiente.
+ * El navegador genera el PDF mediante "Guardar como PDF"; no depende de CDN
+ * ni de librerías descargadas en tiempo de ejecución.
  */
 export async function openPrintPdf(
   filename: string,
   selector = '.print-area',
 ): Promise<void> {
-  const pdfWindow = window.open('', '_blank');
-  if (!pdfWindow) {
-    window.alert('El navegador bloqueó la pestaña del PDF. Permití las ventanas emergentes para StockProd.');
+  const printWindow = window.open('', '_blank');
+  if (!printWindow) {
+    window.alert('El navegador bloqueó la pestaña del documento. Permití las ventanas emergentes para StockProd.');
     return;
   }
 
-  pdfWindow.document.open();
-  pdfWindow.document.write(
-    '<!doctype html><html lang="es"><meta charset="utf-8"><title>Generando PDF…</title><body style="font:14px Arial,sans-serif;padding:32px;color:#334155"><h2>Generando PDF…</h2><p>Preparando el documento para abrirlo.</p></body></html>',
-  );
-  pdfWindow.document.close();
-
-  let staging: HTMLDivElement | null = null;
-  try {
-    const source = document.querySelector<HTMLElement>(selector);
-    if (!source) throw new Error('No se encontró el contenido que se debe convertir a PDF.');
-
-    const html2pdf = await loadHtml2Pdf();
-    const clone = source.cloneNode(true) as HTMLElement;
-
-    clone.querySelectorAll('.no-print, [data-html2canvas-ignore="true"]').forEach((node) => node.remove());
-    clone.classList.remove('hidden');
-    clone.style.display = 'block';
-    clone.style.visibility = 'visible';
-    clone.style.position = 'static';
-    clone.style.width = '190mm';
-    clone.style.maxWidth = '190mm';
-    clone.style.maxHeight = 'none';
-    clone.style.height = 'auto';
-    clone.style.overflow = 'visible';
-    clone.style.transform = 'none';
-    clone.style.margin = '0';
-    clone.style.background = '#ffffff';
-    clone.style.color = '#0f172a';
-    clone.style.boxSizing = 'border-box';
-
-    clone.querySelectorAll<HTMLElement>('.hidden').forEach((node) => {
-      node.classList.remove('hidden');
-      node.style.display = '';
-    });
-    clone.querySelectorAll<HTMLElement>('[style*="display: none"]').forEach((node) => {
-      node.style.display = '';
-    });
-
-    staging = document.createElement('div');
-    staging.setAttribute('aria-hidden', 'true');
-    staging.style.position = 'fixed';
-    staging.style.top = '0';
-    staging.style.left = '0';
-    staging.style.width = '190mm';
-    staging.style.padding = '0';
-    staging.style.margin = '0';
-    staging.style.background = '#ffffff';
-    staging.style.zIndex = '2147483647';
-    staging.style.pointerEvents = 'none';
-    staging.appendChild(clone);
-    document.body.appendChild(staging);
-
-    const blob = await html2pdf()
-      .set({
-        filename,
-        margin: [8, 8, 10, 8],
-        image: { type: 'jpeg', quality: 0.96 },
-        html2canvas: {
-          scale: 1.5,
-          useCORS: true,
-          backgroundColor: '#ffffff',
-          logging: false,
-          scrollX: 0,
-          scrollY: 0,
-          windowWidth: Math.max(clone.scrollWidth, 794),
-        },
-        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait', compress: true },
-        pagebreak: {
-          mode: ['css', 'legacy'],
-          avoid: ['tr', '.print-item', 'thead'],
-        },
-      })
-      .from(clone)
-      .outputPdf('blob');
-
-    if (!(blob instanceof Blob) || blob.size < 500) {
-      throw new Error('El PDF generado está vacío. No se abrió el documento.');
-    }
-
-    const pdfUrl = URL.createObjectURL(blob);
-    pdfWindow.document.title = filename;
-    pdfWindow.location.replace(pdfUrl);
-    window.setTimeout(() => URL.revokeObjectURL(pdfUrl), 120000);
-  } catch (error) {
-    pdfWindow.document.open();
-    pdfWindow.document.write(
-      '<!doctype html><html lang="es"><meta charset="utf-8"><title>Error al generar PDF</title><body style="font:14px Arial,sans-serif;padding:32px;color:#991b1b"><h2>No se pudo generar el PDF</h2><p>' +
-        String(error instanceof Error ? error.message : error).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] ?? c)) +
-        '</p><p>Cerrá esta pestaña y volvé a intentarlo.</p></body></html>',
-    );
-    pdfWindow.document.close();
-  } finally {
-    staging?.remove();
+  const source = document.querySelector<HTMLElement>(selector);
+  if (!source) {
+    printWindow.document.write('<!doctype html><html lang="es"><meta charset="utf-8"><title>Error</title><body><p>No se encontró el contenido que se debe imprimir.</p></body></html>');
+    printWindow.document.close();
+    return;
   }
+
+  const clone = source.cloneNode(true) as HTMLElement;
+  clone.querySelectorAll('.no-print, [data-html2canvas-ignore="true"]').forEach((node) => node.remove());
+  clone.classList.remove('hidden');
+  clone.querySelectorAll<HTMLElement>('.hidden').forEach((node) => {
+    node.classList.remove('hidden');
+    node.style.display = '';
+  });
+  clone.querySelectorAll<HTMLElement>('[style*="display: none"]').forEach((node) => {
+    node.style.display = '';
+  });
+
+  const stylesheetLinks = Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]'))
+    .map((link) => `<link rel="stylesheet" href="${link.href}">`)
+    .join('');
+  const inlineStyles = Array.from(document.querySelectorAll<HTMLStyleElement>('style'))
+    .map((style) => style.outerHTML)
+    .join('');
+
+  printWindow.document.open();
+  printWindow.document.write(`<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${escapeHtml(filename)}</title>
+${stylesheetLinks}
+${inlineStyles}
+<style>
+@page { size: A4 portrait; margin: 8mm; }
+html, body { background: #fff !important; margin: 0 !important; padding: 0 !important; }
+body { color: #0f172a; }
+#stock-print-root { width: 100%; max-width: 100%; margin: 0; padding: 0; }
+#stock-print-root > * { max-width: 100%; }
+.no-print, [data-html2canvas-ignore="true"] { display: none !important; }
+@media print {
+  html, body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  tr, .print-item { break-inside: avoid; page-break-inside: avoid; }
+  thead { display: table-header-group; }
+}
+</style>
+</head>
+<body><main id="stock-print-root"></main></body>
+</html>`);
+  const root = printWindow.document.getElementById('stock-print-root');
+  if (root) root.appendChild(clone);
+  printWindow.document.close();
+
+  const printWhenReady = async () => {
+    try {
+      await Promise.all(Array.from(printWindow.document.images).map((image) => {
+        if (image.complete) return Promise.resolve();
+        return new Promise<void>((resolve) => {
+          image.addEventListener('load', () => resolve(), { once: true });
+          image.addEventListener('error', () => resolve(), { once: true });
+        });
+      }));
+      if ('fonts' in printWindow.document) await printWindow.document.fonts.ready;
+    } catch {
+      // Una imagen o fuente externa fallida no debe impedir abrir la impresión.
+    }
+    printWindow.focus();
+    printWindow.print();
+  };
+
+  printWindow.addEventListener('load', () => { void printWhenReady(); }, { once: true });
+  if (printWindow.document.readyState === 'complete') {
+    window.setTimeout(() => { void printWhenReady(); }, 250);
+  }
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[char] ?? char);
 }
