@@ -1,3 +1,4 @@
+import { openPrintPdf } from '../lib/printPdf';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, qs } from '../lib/api';
 import { exportCSV, fmtQty } from '../lib/format';
@@ -264,7 +265,7 @@ export default function StockPage() {
       </div>
 
       <Card>
-        <div className="no-print mb-3 flex justify-end"><Button variant="secondary" onClick={() => window.print()}>🖨 Imprimir listado</Button></div>
+        <div className="no-print mb-3 flex justify-end"><Button variant="secondary" onClick={() => void openPrintPdf('robles-listado-stock')}>🖨 Imprimir listado</Button></div>
         <h2 className="hidden text-lg font-bold print:block">ROBLES PINTURERÍAS · Listado de stock</h2>
         <DataTable
           columns={columns}
