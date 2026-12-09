@@ -29,7 +29,7 @@ function loadHtml2Pdf(): Promise<Html2PdfFactory> {
       if (window.html2pdf) resolve(window.html2pdf);
       else fail();
     }, { once: true });
-    script.addEventListener('error', fail, { once: true });
+    script.addEventListener('error', () => { script.remove(); fail(); }, { once: true });
     if (!existing) {
       script.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.3/html2pdf.bundle.min.js';
       script.async = true;
@@ -136,8 +136,8 @@ export async function openPrintPdf(
 
     const pdfUrl = URL.createObjectURL(blob);
     pdfWindow.document.title = filename;
-    pdfWindow.addEventListener('pagehide', () => URL.revokeObjectURL(pdfUrl), { once: true });
     pdfWindow.location.replace(pdfUrl);
+    window.setTimeout(() => URL.revokeObjectURL(pdfUrl), 120000);
   } catch (error) {
     pdfWindow.document.open();
     pdfWindow.document.write(
