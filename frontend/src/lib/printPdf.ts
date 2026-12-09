@@ -51,7 +51,8 @@ export async function openPrintPdf(
 ): Promise<void> {
   const pdfWindow = window.open('', '_blank');
   if (!pdfWindow) {
-    throw new Error('El navegador bloqueó la pestaña del PDF. Permití las ventanas emergentes para StockProd.');
+    window.alert('El navegador bloqueó la pestaña del PDF. Permití las ventanas emergentes para StockProd.');
+    return;
   }
 
   pdfWindow.document.open();
@@ -145,7 +146,6 @@ export async function openPrintPdf(
         '</p><p>Cerrá esta pestaña y volvé a intentarlo.</p></body></html>',
     );
     pdfWindow.document.close();
-    throw error;
   } finally {
     staging?.remove();
   }
