@@ -1,3 +1,4 @@
+import { openPrintPdf } from '../lib/printPdf';
 import { useCallback, useEffect, useState } from 'react';
 import { api, qs } from '../lib/api';
 import { fmtDateTime, fmtQty } from '../lib/format';
@@ -314,7 +315,7 @@ export default function Entries() {
       >
         {detail && (
           <div className="print-area">
-            <div className="no-print mb-3 flex justify-end"><Button variant="secondary" onClick={() => window.print()}>🖨 Imprimir detalle</Button></div>
+            <div className="no-print mb-3 flex justify-end"><Button variant="secondary" onClick={() => void openPrintPdf('robles-entrada')}>🖨 Imprimir detalle</Button></div>
             <h2 className="hidden text-lg font-bold print:block">ROBLES PINTURERÍAS · Entrada de mercadería</h2>
             <div className="mb-3 grid grid-cols-2 gap-2 text-sm">
               <div><span className="text-slate-400">Destino:</span> <strong>{detail.location_name}</strong></div>
